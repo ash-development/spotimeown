@@ -20,6 +20,14 @@ uv run spotimeown doctor          # shows anything still missing
 - **AcoustID:** free key at acoustid.org/new-application. Without it, fingerprinting is off (see "Without fingerprinting" below).
 - **YouTube bot checks:** run the downloader on your Mac or home network. Datacenter IPs get "confirm you're not a bot" blocks. If you're blocked at home too, export cookies and set `YTDLP_COOKIES`.
 
+## Desktop shortcut (macOS)
+
+```bash
+./scripts/make-shortcut.sh   # puts spotimeown.app on the Desktop
+```
+
+Double-click `spotimeown.app` to start the web UI in the background and open it in Chrome. Double-clicking again while it's running just opens Chrome. `./scripts/stop.sh` stops it, and the server log is in `data/serve.log`.
+
 ## Use
 
 ```bash
