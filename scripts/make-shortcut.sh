@@ -1,9 +1,14 @@
 #!/bin/zsh
-# Build spotimeown.app on the Desktop: double-click to start the web UI and open it in Chrome.
+# Build Desktop apps: "spotimeown" starts the web UI and opens Chrome, "Stop spotimeown" shuts it down.
 set -e
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-APP="$HOME/Desktop/spotimeown.app"
 
-rm -rf "$APP"
-osacompile -o "$APP" -e "do shell script quoted form of \"$REPO/scripts/launch.sh\""
-echo "created $APP"
+make_app() {  # make_app <app name> <script>
+  local app="$HOME/Desktop/$1.app"
+  rm -rf "$app"
+  osacompile -o "$app" -e "do shell script quoted form of \"$REPO/scripts/$2\""
+  echo "created $app"
+}
+
+make_app "spotimeown" launch.sh
+make_app "Stop spotimeown" stop.sh

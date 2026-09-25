@@ -23,10 +23,10 @@ uv run spotimeown doctor          # shows anything still missing
 ## Desktop shortcut (macOS)
 
 ```bash
-./scripts/make-shortcut.sh   # puts spotimeown.app on the Desktop
+./scripts/make-shortcut.sh   # puts spotimeown.app and Stop spotimeown.app on the Desktop
 ```
 
-Double-click `spotimeown.app` to start the web UI in the background and open it in Chrome. Double-clicking again while it's running just opens Chrome. `./scripts/stop.sh` stops it, and the server log is in `data/serve.log`.
+Double-click `spotimeown` to start the web UI in the background and open it in Chrome. Double-clicking again while it's running just opens Chrome. Double-click `Stop spotimeown` to shut it down. The server log is in `data/serve.log`.
 
 ## Use
 
