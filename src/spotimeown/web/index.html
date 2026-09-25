@@ -43,7 +43,7 @@
   .summary { display: flex; gap: 18px; flex-wrap: wrap; margin: 4px 0 12px; }
   .summary b { font-size: 20px; display: block; }
   .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
-  .bar > div { height: 100%; background: var(--accent); transition: width .4s; }
+  .bar > div { height: 100%; width: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); transition: transform .4s; }
   table { width: 100%; border-collapse: collapse; }
   td, th { text-align: left; padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: top; }
   th { font-weight: 500; color: var(--muted); font-size: 13px; border-top: 0; }
@@ -102,7 +102,7 @@
         <a id="report-link" class="small" href="#">Download report CSV</a>
       </div>
       <div class="summary" id="summary"></div>
-      <div class="bar"><div id="bar" style="width:0"></div></div>
+      <div class="bar"><div id="bar"></div></div>
       <table>
         <thead><tr><th></th><th>Track</th><th>Status</th><th class="num">Score</th><th class="hide-sm">Details</th></tr></thead>
         <tbody id="jobs"></tbody>
@@ -183,7 +183,7 @@ async function refreshBatch() {
   const b = await api(`/api/batches/${currentBatch}`);
   const s = b.summary, total = b.jobs.length;
   const done = b.jobs.filter(j => !["queued","running"].includes(j.status)).length;
-  $("bar").style.width = total ? `${100*done/total}%` : 0;
+  $("bar").style.transform = `scaleX(${total ? done/total : 0})`;
   const order = ["verified","needs_review","rejected","failed","already_have","duplicate","queued","running","ignored"];
   $("summary").innerHTML = order.filter(k => s[k]).map(k => `<div><b>${s[k]}</b><span class="chip s-${k}">${LABEL[k]}</span></div>`).join("")
     + `<div><b>${done}/${total}</b><span class="muted small">done</span></div>`;
