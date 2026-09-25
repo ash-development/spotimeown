@@ -29,6 +29,7 @@ uv run spotimeown get -f data/reports/batch-3.csv          # retry only failed/r
 uv run spotimeown resume                                   # continue after a crash or closed laptop
 uv run spotimeown review list                              # needs-review tracks + top alternatives
 uv run spotimeown review approve 42 | reject 42 | use 42 <youtube-url>
+uv run spotimeown retag                                    # rewrite tags on files already downloaded
 uv run spotimeown serve                                    # web UI at http://127.0.0.1:8765
 ```
 
@@ -50,7 +51,7 @@ Without an ISRC hit a candidate can score at most 65, which is under the review 
 
 ## Output
 
-- `m4a` (default) copies YouTube's AAC stream with no re-encode. `opus` is native. `mp3` gets one V0 encode. Local-library files keep their original audio and only get new tags.
+- `mp3` (default) is built for NexGen: one V0 encode, tags in ID3v2.3 with Latin-1 text plus an ID3v1 backup tag. Characters outside Latin-1 (curly quotes, dashes, non-Latin scripts) are swapped for plain equivalents. `m4a` copies YouTube's AAC stream with no re-encode. `opus` is native. Local-library files keep their original audio and only get new tags.
 - Tags: title, artist (every artist, e.g. "Lil Nas X, Billy Ray Cyrus", with separate values in `ARTISTS` for Plex/Apple Music), album, year, comment = release date ("June 21, 2019"), album artist, track/disc, ISRC, explicit flag, cover art, label and genre (Deezer, then MusicBrainz), Spotify URL.
 - Path template `{album_artist}/{album}/{disc}-{track:02} {title}.{ext}`, and singles go in `{album_artist}/Singles/`. A `cover.jpg` is written per album folder.
 - Skips tracks whose ISRC is already in the library, and dedupes by track ID and ISRC within a batch.

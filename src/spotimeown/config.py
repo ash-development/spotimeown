@@ -37,7 +37,7 @@ class Config:
     data: Path = Path("data")
     local_library: list[Path] = field(default_factory=list)
 
-    format: str = "m4a"
+    format: str = "mp3"
     template: str = "{album_artist}/{album}/{disc}-{track:02} {title}.{ext}"
     singles_template: str = "{album_artist}/Singles/{title}.{ext}"
     write_cover_jpg: bool = True

@@ -1,15 +1,16 @@
-"""Write and read tags for M4A, MP3 (ID3v2.4) and Opus with mutagen."""
+"""Write and read tags for M4A, MP3 (ID3v2.3 Latin-1 + ID3v1, for NexGen) and Opus with mutagen."""
 
 from __future__ import annotations
 
 import base64
+import unicodedata
 from datetime import date
 from pathlib import Path
 
 import mutagen
 from mutagen.flac import Picture
 from mutagen.id3 import (
-    APIC, COMM, ID3, TALB, TCON, TDRC, TIT2, TPE1, TPE2, TPOS, TPUB, TRCK, TSRC, TXXX, WOAS, ID3NoHeaderError,
+    APIC, COMM, ID3, TALB, TCON, TIT2, TPE1, TPE2, TPOS, TPUB, TRCK, TSRC, TXXX, TYER, WOAS, ID3NoHeaderError,
 )
 from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
 from mutagen.oggopus import OggOpus
@@ -94,38 +95,75 @@ def _write_mp4(path: Path, m: TrackMeta, cover: bytes | None, status: str) -> No
     f.save()
 
 
+# NexGen and other broadcast systems read ID3v2.3 with Latin-1 text, plus an ID3v1 tag.
+# UTF-8/UTF-16 text (ID3v2.4's default) shows up blank or garbled there.
+_PLAIN = str.maketrans({
+    "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'",
+    "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2033": '"',
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-",
+    "\u2026": "...", "\u00a0": " ", "\u200b": "",
+    # letters that don't decompose into base + accent
+    "\u0141": "L", "\u0142": "l", "\u0110": "D", "\u0111": "d", "\u0152": "OE", "\u0153": "oe",
+    "\u0131": "i", "\u0126": "H", "\u0127": "h",
+})
+
+
+def latin1(text: str) -> str:
+    """Text NexGen can show: Latin-1 kept as is, look-alikes swapped, accents stripped, rest '?'."""
+    text = text.translate(_PLAIN)
+    try:
+        text.encode("latin-1")
+        return text
+    except UnicodeEncodeError:
+        pass
+    out = []
+    for ch in text:
+        try:
+            ch.encode("latin-1")
+            out.append(ch)
+        except UnicodeEncodeError:
+            base = "".join(c for c in unicodedata.normalize("NFKD", ch) if not unicodedata.combining(c))
+            out.append(base if base and base.isascii() else "?")
+    return "".join(out)
+
+
 def _write_id3(path: Path, m: TrackMeta, cover: bytes | None, status: str) -> None:
     try:
-        t = ID3(path)
-        t.delete(path)
+        ID3(path).delete(path, delete_v1=True, delete_v2=True)
     except ID3NoHeaderError:
         pass
     t = ID3()
-    t.add(TIT2(encoding=3, text=m.title))
-    t.add(TPE1(encoding=3, text=display_artist(m)))
-    t.add(TXXX(encoding=3, desc="ARTISTS", text=list(m.artists)))  # v2.4 null-separated values
-    t.add(TPE2(encoding=3, text=m.album_artist))
-    t.add(TALB(encoding=3, text=m.album))
-    t.add(TRCK(encoding=3, text=_num(m.track_number, m.total_tracks)))
-    t.add(TPOS(encoding=3, text=_num(m.disc_number, m.total_discs)))
-    t.add(TDRC(encoding=3, text=year(m)))
-    t.add(TXXX(encoding=3, desc="RELEASEDATE", text=m.release_date))
+
+    def text(frame, value, **kw) -> None:
+        values = value if isinstance(value, list) else [value]
+        t.add(frame(encoding=0, text=[latin1(v) for v in values], **kw))  # 0 = Latin-1
+
+    text(TIT2, m.title)
+    text(TPE1, display_artist(m))
+    text(TXXX, list(m.artists), desc="ARTISTS")
+    text(TPE2, m.album_artist)
+    text(TALB, m.album)
+    text(TRCK, _num(m.track_number, m.total_tracks))
+    text(TPOS, _num(m.disc_number, m.total_discs))
+    text(TYER, year(m))
+    text(TXXX, m.release_date, desc="RELEASEDATE")
     if m.isrc:
-        t.add(TSRC(encoding=3, text=m.isrc))
+        text(TSRC, m.isrc)
     if m.label:
-        t.add(TPUB(encoding=3, text=m.label))
+        text(TPUB, m.label)
     if m.genre:
-        t.add(TCON(encoding=3, text=m.genre))
+        text(TCON, m.genre)
     t.add(WOAS(url=m.url))
-    t.add(COMM(encoding=3, lang="eng", desc="", text=pretty_date(m.release_date)))
-    t.add(TXXX(encoding=3, desc="SPOTIFY_ID", text=m.spotify_id))
-    t.add(TXXX(encoding=3, desc="ITUNESADVISORY", text="1" if m.explicit else "0"))
+    text(COMM, pretty_date(m.release_date), lang="eng", desc="")
+    text(TXXX, m.spotify_id, desc="SPOTIFY_ID")
+    text(TXXX, "1" if m.explicit else "0", desc="ITUNESADVISORY")
     if status:
-        t.add(TXXX(encoding=3, desc="SPOTIMEOWN_STATUS", text=status))
+        text(TXXX, status, desc="SPOTIMEOWN_STATUS")
     if cover:
         mime = "image/png" if cover[:4] == b"\x89PNG" else "image/jpeg"
-        t.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=cover))
-    t.save(path, v2_version=4)
+        t.add(APIC(encoding=0, mime=mime, type=3, desc="Cover", data=cover))
+    t.update_to_v23()
+    t.save(path, v2_version=3, v23_sep="/", v1=2)  # v1=2 also writes an ID3v1 tag
 
 
 def _vorbis_fields(m: TrackMeta, status: str) -> dict[str, list[str]]:
@@ -208,7 +246,7 @@ def read_tags(path: Path) -> dict:
     elif isinstance(t, ID3):
         out["title"] = str(t.get("TIT2", ""))
         if "TXXX:ARTISTS" in t:
-            out["artists"] = list(t["TXXX:ARTISTS"].text)
+            out["artists"] = [a for v in t["TXXX:ARTISTS"].text for a in v.split("/")]
         else:
             out["artists"] = list(t["TPE1"].text) if "TPE1" in t else []
         out["album"] = str(t.get("TALB", ""))

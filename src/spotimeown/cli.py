@@ -135,6 +135,25 @@ def cmd_review(args) -> None:
         _run_batch(cfg, db, pipe, job["batch_id"])
 
 
+def cmd_retag(args) -> None:
+    """Rewrite tags on files already downloaded (e.g. after a tag-format change)."""
+    from .models import TrackMeta
+    from .tagger import write_tags
+
+    cfg, db, pipe = _setup(args)
+    done = 0
+    for status in (Status.VERIFIED, Status.REVIEW):
+        for j in db.jobs(status=status):
+            path = Path(j["path"] or "")
+            if not (j.get("meta") and path.is_file()):
+                continue
+            meta = TrackMeta.from_dict(j["meta"])
+            write_tags(path, meta, pipe._cover(meta), status)
+            done += 1
+            print(f"retagged {path}")
+    print(f"{done} file(s) retagged")
+
+
 def cmd_serve(args) -> None:
     import uvicorn
 
@@ -189,6 +208,9 @@ def main(argv: list[str] | None = None) -> None:
     rv.add_argument("job", nargs="?", type=int)
     rv.add_argument("url", nargs="?")
     rv.set_defaults(fn=cmd_review)
+
+    rt = sub.add_parser("retag", help="rewrite tags on every downloaded file")
+    rt.set_defaults(fn=cmd_retag)
 
     s = sub.add_parser("serve", help="local web UI")
     s.add_argument("--host", default="127.0.0.1")

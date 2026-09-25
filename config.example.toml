@@ -7,7 +7,7 @@ data = "data"                # SQLite job state, API cache, temp downloads
 local_library = []           # folders to check before downloading (Bandcamp, promos)
 
 [output]
-format = "m4a"               # m4a | opus | mp3 (local-library files keep their original format)
+format = "mp3"               # mp3 (NexGen) | m4a | opus; local-library files keep their original format
 template = "{album_artist}/{album}/{disc}-{track:02} {title}.{ext}"
 singles_template = "{album_artist}/Singles/{title}.{ext}"
 write_cover_jpg = true
