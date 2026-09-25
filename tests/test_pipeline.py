@@ -36,6 +36,9 @@ class FakeSpotify:
             return make_meta(spotify_id=tid, title="Somebody Told Me", isrc="USIR20400275")
         return make_meta(spotify_id=tid, title="All These Things", isrc="USIR20400276")
 
+    def search_track(self, query):
+        return {"id": IDS["trap"]} if query == "Killers All These Things" else None
+
     def album_track_ids(self, aid):
         return [IDS["good"], IDS["meh"]]
 
@@ -89,7 +92,7 @@ def test_batch(pipe, cfg):
     assert jobs[IDS["trap"]]["status"] == Status.REJECTED
     assert "version mismatch" in jobs[IDS["trap"]]["reason"]
     assert jobs[IDS["dup"]]["status"] == Status.DUPLICATE
-    assert pipe.db.ignored(batch) == ["not a link"]
+    assert pipe.db.ignored(batch) == ["not a link (no confident Spotify match)"]
 
     # Second batch with the same track: skipped via the ISRC library index.
     again = create_batch(pipe, extract_links("https://open.spotify.com/track/" + IDS["good"]))
@@ -108,3 +111,9 @@ def test_review_then_approve(pipe, cfg):
     dest = pipe.approve(job)
     assert cfg.library in dest.parents and cfg.review not in dest.parents
     assert pipe.db.job(job["id"])["status"] == Status.VERIFIED
+
+
+def test_song_name_is_searched(pipe):
+    batch = create_batch(pipe, extract_links("Killers All These Things"))
+    jobs = pipe.db.jobs(batch)
+    assert [(j["spotify_id"], j["query"]) for j in jobs] == [(IDS["trap"], "Killers All These Things")]

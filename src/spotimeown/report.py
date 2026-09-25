@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .db import DB
 
-COLUMNS = ["spotify_url", "title", "artist", "status", "confidence", "source_url", "reason", "path"]
+COLUMNS = ["spotify_url", "title", "artist", "status", "confidence", "source_url", "reason", "path", "searched_for"]
 
 
 def rows(db: DB, batch_id: int) -> list[dict]:
@@ -24,10 +24,11 @@ def rows(db: DB, batch_id: int) -> list[dict]:
             "source_url": j["source_url"] or "",
             "reason": j["reason"] or "",
             "path": j["path"] or "",
+            "searched_for": j.get("query") or "",
         })
     for text in db.ignored(batch_id):
         out.append({**dict.fromkeys(COLUMNS, ""), "spotify_url": text, "status": "ignored",
-                    "reason": "not a supported Spotify link"})
+                    "reason": "no Spotify link or confident song match"})
     return out
 
 

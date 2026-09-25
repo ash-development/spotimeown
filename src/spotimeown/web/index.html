@@ -87,7 +87,7 @@
 <main>
   <section id="view-batch">
     <div class="panel">
-      <textarea id="paste" placeholder="Paste Spotify track, album or playlist links (any text works; links are pulled out). Or drop a .txt / .csv file here, including a report CSV to retry failed rows."></textarea>
+      <textarea id="paste" placeholder="One per line: Spotify track, album or playlist links, or song names (The Killers - Mr Brightside). Or drop a .txt / .csv file here, including a report CSV to retry failed rows."></textarea>
       <div class="row" style="margin-top:10px">
         <button class="btn" id="go" onclick="submitPaste()">Queue</button>
         <label class="btn ghost" style="cursor:pointer">Choose file<input type="file" accept=".txt,.csv" hidden onchange="loadFile(this.files[0])"></label>
@@ -149,10 +149,10 @@ async function submitPaste() {
   const text = paste.value.trim();
   if (!text) return;
   $("go").disabled = true;
-  $("paste-msg").textContent = "Expanding albums and playlists…";
+  $("paste-msg").textContent = "Looking up links and song names…";
   try {
     const r = await api("/api/batches", {method: "POST", body: JSON.stringify({text})});
-    $("paste-msg").textContent = `Batch ${r.id}: ${r.tracks} track(s) queued` + (r.ignored.length ? `, ${r.ignored.length} line(s) ignored` : "");
+    $("paste-msg").textContent = `Batch ${r.id}: ${r.tracks} track(s) queued` + (r.ignored.length ? `, ${r.ignored.length} line(s) skipped: ${r.ignored.join("; ")}` : "");
     paste.value = "";
     await loadBatches(r.id);
   } catch (e) {
@@ -190,7 +190,7 @@ async function refreshBatch() {
   $("jobs").innerHTML = b.jobs.map(j => `
     <tr>
       <td>${j.cover ? `<img class="cover" src="${esc(j.cover)}" alt="">` : `<div class="cover"></div>`}</td>
-      <td><div>${esc(j.title || "…")}</div><div class="muted small">${esc(j.artist || j.spotify_url)}</div></td>
+      <td><div>${esc(j.title || "…")}</div><div class="muted small">${esc(j.artist || j.spotify_url)}</div>${j.query ? `<div class="muted small">you typed: “${esc(j.query)}” · <a href="${esc(j.spotify_url)}" target="_blank" rel="noopener">Spotify</a></div>` : ""}</td>
       <td><span class="chip s-${j.status}">${LABEL[j.status] || j.status}</span>${j.stage ? `<div class="muted small">${esc(j.stage)}</div>` : ""}</td>
       <td class="num">${j.score ?? ""}</td>
       <td class="reason hide-sm">${esc(j.reason || "")}${j.source_url ? ` <a href="${esc(j.source_url)}" target="_blank" rel="noopener">source</a>` : ""}

@@ -24,7 +24,8 @@ uv run spotimeown doctor          # shows anything still missing
 
 ```bash
 uv run spotimeown get https://open.spotify.com/track/...   # tracks, albums, playlists, spotify: URIs, spotify.link
-uv run spotimeown get -f links.txt                         # any text; links are pulled out
+uv run spotimeown get "The Killers - Mr Brightside"        # song names work too (one per line in files/paste box)
+uv run spotimeown get -f links.txt                         # links and song names, one per line
 uv run spotimeown get -f data/reports/batch-3.csv          # retry only failed/rejected rows
 uv run spotimeown resume                                   # continue after a crash or closed laptop
 uv run spotimeown review list                              # needs-review tracks + top alternatives

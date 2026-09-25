@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import requests
 
@@ -33,6 +33,22 @@ class SpotifyLink:
 class Extracted:
     links: list[SpotifyLink]
     ignored: list[str]  # non-Spotify text and unsupported links, for the report
+    queries: list[str] = field(default_factory=list)  # lines without a link: searched on Spotify by name
+
+    def __bool__(self) -> bool:
+        return bool(self.links or self.queries)
+
+
+_BULLET_RE = re.compile(r"^\s*(?:[-*•·]+|\d+[.)]|#\d+)\s*")
+MAX_QUERY_LEN = 150
+
+
+def as_query(line: str) -> str | None:
+    """A line with no Spotify link, cleaned up as a song search ("1. Mr Brightside" -> "Mr Brightside")."""
+    q = _BULLET_RE.sub("", line).strip().strip("\"'“”‘’").strip()
+    if not q or len(q) > MAX_QUERY_LEN or "://" in q or not any(c.isalnum() for c in q):
+        return None
+    return q
 
 
 def resolve_short_link(url: str) -> str | None:
@@ -55,19 +71,24 @@ def _parse(text: str) -> list[tuple[int, SpotifyLink | str]]:
 
 
 def extract_links(text: str, resolve=resolve_short_link) -> Extracted:
-    """Find every Spotify link in free text. Lines with no link are reported as ignored."""
+    """Find every Spotify link in free text. Lines with no link become song-name searches."""
     if _looks_like_report(text):
         return _extract_from_report(text)
 
     links: list[SpotifyLink] = []
     ignored: list[str] = []
+    queries: list[str] = []
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped:
             continue
         hits = _parse(stripped)
         if not hits:
-            ignored.append(stripped)
+            q = as_query(stripped)
+            if q:
+                queries.append(q)
+            else:
+                ignored.append(stripped)
             continue
         for _, hit in hits:
             if isinstance(hit, str):
@@ -81,7 +102,7 @@ def extract_links(text: str, resolve=resolve_short_link) -> Extracted:
                 ignored.append(f"{hit.url} (artist links not supported)")
                 continue
             links.append(hit)
-    return Extracted(links=links, ignored=ignored)
+    return Extracted(links=links, ignored=ignored, queries=queries)
 
 
 def _looks_like_report(text: str) -> bool:

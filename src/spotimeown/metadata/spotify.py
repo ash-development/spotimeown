@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import requests
 import spotipy
+from rapidfuzz import fuzz
 from spotipy.oauth2 import SpotifyClientCredentials, SpotifyOAuth
 
 from ..config import Config
 from ..db import DB
 from ..models import TrackMeta
 from ..net import NetworkError
+from ..textnorm import clean_title, norm, version_words
 
 SCOPES = "playlist-read-private playlist-read-collaborative"
 TRACK_CACHE_AGE = 30 * 86400  # tags rarely change; re-runs shouldn't burn requests
@@ -63,6 +65,11 @@ class SpotifyMeta:
             path = _next_path(page.get("next"))
         return ids
 
+    def search_track(self, query: str) -> dict | None:
+        """Best Spotify track for a typed song name, or None if nothing matches confidently."""
+        res = self._cached(f"sp:search:{query.lower()}", "search", {"q": query, "type": "track", "limit": 10})
+        return pick_search_result(query, (res.get("tracks") or {}).get("items") or [])
+
     def playlist_track_ids(self, playlist_id: str) -> list[str]:
         """Needs user login; Spotify only returns items for playlists you own or collaborate on."""
         ids, path = [], f"playlists/{playlist_id}/items?limit=50"
@@ -79,6 +86,42 @@ class SpotifyMeta:
                 "Save a copy to your account, and set SPOTIFY_REDIRECT_URI to log in."
             )
         return ids
+
+
+_FILLER = {"by", "feat", "ft", "featuring", "with", "x", "and"}
+TITLE_COVERAGE_MIN = 0.75  # share of the result's title words that must appear in what was typed
+
+
+def _word_match(a: str, b: str) -> bool:
+    return a == b or (min(len(a), len(b)) >= 4 and fuzz.ratio(a, b) >= 80)  # typo-tolerant for longer words
+
+
+def _covered(words: list[str], pool: list[str]) -> float:
+    return sum(any(_word_match(w, p) for p in pool) for w in words) / len(words) if words else 0.0
+
+
+def pick_search_result(query: str, items: list[dict]) -> dict | None:
+    """First result (Spotify's relevance order) that matches the typed words both ways, without a
+    version the user didn't ask for.
+
+    Every typed word must be in the artist or title (so chatter like "check this out lol" fails),
+    and most of the title must have been typed (so "thanks!!" doesn't pick "Thanks for Coming").
+    "Spring Day" never picks "Spring Day - Live".
+    """
+    typed = [w for w in norm(query).split() if w not in _FILLER]
+    want_versions = version_words(query)
+    for t in items:
+        if not t or not t.get("id"):
+            continue
+        artists = " ".join(a["name"] for a in t.get("artists", []))
+        pool = norm(f"{artists} {t['name']}").split()
+        title_words = [w for w in clean_title(t["name"]).split() if w not in _FILLER]
+        if _covered(typed, pool) < 1 or _covered(title_words, typed) < TITLE_COVERAGE_MIN:
+            continue
+        if not all(n <= want_versions.get(w, 0) for w, n in version_words(t["name"]).items()):
+            continue
+        return t
+    return None
 
 
 def _next_path(url: str | None) -> str | None:

@@ -79,8 +79,8 @@ def create_app(cfg: Config, db: DB, pipe: Pipeline) -> FastAPI:
     @app.post("/api/batches")
     def new_batch(body: Paste):
         extracted = extract_links(body.text)
-        if not extracted.links:
-            raise HTTPException(400, "no Spotify links found")
+        if not extracted:
+            raise HTTPException(400, "no Spotify links or song names found")
         batch_id = create_batch(pipe, extracted, source="web")
         worker.wake.set()
         return {"id": batch_id, "tracks": len(db.jobs(batch_id)), "ignored": db.ignored(batch_id)}
@@ -148,5 +148,5 @@ def create_app(cfg: Config, db: DB, pipe: Pipeline) -> FastAPI:
 def _slim(j: dict) -> dict:
     meta = j.get("meta") or {}
     return {
-        k: j[k] for k in ("id", "spotify_url", "status", "stage", "title", "artist", "score", "source_url", "reason", "path")
+        k: j[k] for k in ("id", "spotify_url", "status", "stage", "title", "artist", "score", "source_url", "reason", "path", "query")
     } | {"cover": meta.get("cover_url"), "album": meta.get("album")}

@@ -18,9 +18,9 @@ from .pipeline import Pipeline
 log = logging.getLogger(__name__)
 
 
-def expand(pipeline: Pipeline, extracted: Extracted) -> tuple[list[tuple[str, str]], list[str]]:
-    """Turn album/playlist links into (track_id, source_url) pairs. Order kept, first occurrence wins."""
-    tracks: list[tuple[str, str]] = []
+def expand(pipeline: Pipeline, extracted: Extracted) -> tuple[list[tuple[str, str, str | None]], list[str]]:
+    """Turn links and song names into (track_id, url, query) triples. Order kept, first occurrence wins."""
+    tracks: list[tuple[str, str, str | None]] = []
     ignored = list(extracted.ignored)
     seen: set[str] = set()
     for link in extracted.links:
@@ -37,7 +37,18 @@ def expand(pipeline: Pipeline, extracted: Extracted) -> tuple[list[tuple[str, st
         for tid in ids:
             if tid not in seen:
                 seen.add(tid)
-                tracks.append((tid, f"https://open.spotify.com/track/{tid}"))
+                tracks.append((tid, f"https://open.spotify.com/track/{tid}", None))
+    for query in extracted.queries:
+        try:
+            hit = pipeline.retry(lambda: pipeline.spotify.search_track(query))
+        except (SpotifyError, NetworkError) as e:
+            ignored.append(f"{query} (search failed: {e})")
+            continue
+        if not hit:
+            ignored.append(f"{query} (no confident Spotify match)")
+        elif hit["id"] not in seen:
+            seen.add(hit["id"])
+            tracks.append((hit["id"], f"https://open.spotify.com/track/{hit['id']}", query))
     return tracks, ignored
 
 
