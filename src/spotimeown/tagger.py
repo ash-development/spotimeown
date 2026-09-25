@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import base64
+import re
 import unicodedata
 from datetime import date
 from pathlib import Path
 
 import mutagen
+from anyascii import anyascii
 from mutagen.flac import Picture
 from mutagen.id3 import (
     APIC, COMM, ID3, TALB, TCON, TIT2, TPE1, TPE2, TPOS, TPUB, TRCK, TSRC, TXXX, TYER, WOAS, ID3NoHeaderError,
@@ -108,23 +110,31 @@ _PLAIN = str.maketrans({
 })
 
 
+_NON_LATIN1_RUN = re.compile(r"[^\x00-\xff]+")
+
+
 def latin1(text: str) -> str:
-    """Text NexGen can show: Latin-1 kept as is, look-alikes swapped, accents stripped, rest '?'."""
+    """Text NexGen can show: Latin-1 kept as is, look-alikes swapped, accents stripped, other scripts romanized."""
     text = text.translate(_PLAIN)
     try:
         text.encode("latin-1")
         return text
     except UnicodeEncodeError:
         pass
-    out = []
-    for ch in text:
-        try:
-            ch.encode("latin-1")
-            out.append(ch)
-        except UnicodeEncodeError:
-            base = "".join(c for c in unicodedata.normalize("NFKD", ch) if not unicodedata.combining(c))
-            out.append(base if base and base.isascii() else "?")
-    return "".join(out)
+    return _NON_LATIN1_RUN.sub(lambda m: _romanize(m.group()), text)
+
+
+def _romanize(run: str) -> str:
+    """One word of another script: accents stripped if that's enough, else romanized ("좋은" -> "Joheun")."""
+    base = "".join(c for c in unicodedata.normalize("NFKD", run) if not unicodedata.combining(c))
+    try:
+        return base.encode("latin-1").decode("latin-1")
+    except UnicodeEncodeError:
+        pass
+    r = anyascii(run)
+    if r.isalpha():
+        r = r[0].upper() + r[1:].lower()  # anyascii capitalizes every syllable
+    return r or "?"
 
 
 def _write_id3(path: Path, m: TrackMeta, cover: bytes | None, status: str) -> None:

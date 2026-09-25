@@ -50,14 +50,14 @@ class YTMusicSource(Source):
                 if c and c.id not in seen:
                     seen.add(c.id)
                     out.append(c)
-        if not out:
-            query = f"{' '.join(meta.artists[:2])} {meta.title}"
-            for filt in ("songs", "videos"):
-                for r in self._search(query, filt, limit)[:limit]:
-                    c = _to_candidate(r)
-                    if c and c.id not in seen:
-                        seen.add(c.id)
-                        out.append(c)
+        # Always run the text search too: an ISRC YouTube doesn't index returns unrelated songs, not nothing.
+        query = f"{' '.join(meta.artists[:2])} {meta.title}"
+        for filt in ("songs", "videos"):
+            for r in self._search(query, filt, limit)[:limit]:
+                c = _to_candidate(r)
+                if c and c.id not in seen:
+                    seen.add(c.id)
+                    out.append(c)
         return out
 
     def fetch(self, c: Candidate, dest_dir: Path, fmt: str) -> Path:

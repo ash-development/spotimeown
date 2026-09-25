@@ -33,7 +33,8 @@ class SpotifyMeta:
             )
         else:
             auth = SpotifyClientCredentials(cfg.spotify_client_id, cfg.spotify_client_secret)
-        self.sp = spotipy.Spotify(auth_manager=auth, retries=0, requests_timeout=20)
+        # English names where Spotify has them ("IU - Good day", not "아이유 - 좋은 날"), whatever the account's locale.
+        self.sp = spotipy.Spotify(auth_manager=auth, retries=0, requests_timeout=20, language="en")
         self.db = db
 
     def _get(self, path: str, params: dict | None = None) -> dict:

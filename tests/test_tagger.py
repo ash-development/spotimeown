@@ -89,7 +89,9 @@ def test_latin1():
     assert latin1("Beyoncé") == "Beyoncé"
     assert latin1("Don\u2019t Stop \u2013 Live\u2026") == "Don't Stop - Live..."
     assert latin1("Mot\u00f6rhead \u0141\u00f3d\u017a") == "Mot\u00f6rhead L\u00f3dz"
-    assert latin1("\ubc29\ud0c4") == "??"
+    assert latin1("좋은 날") == "Joheun Nal"
+    assert latin1("IU (아이유)") == "IU (Aiyu)"
+    assert latin1("Кино") == "Kino"
 
 
 def test_mp3_raw_bytes_are_latin1_with_v1_tag(tmp_path):
