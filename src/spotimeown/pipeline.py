@@ -1,0 +1,243 @@
+"""One job, start to finish: metadata, search, filter/score, download, fingerprint, tag, file."""
+
+from __future__ import annotations
+
+import logging
+import shutil
+from pathlib import Path
+
+from . import fingerprint
+from .config import Config
+from .db import DB
+from .metadata.enrich import Deezer, MusicBrainz, enrich
+from .metadata.spotify import SpotifyError, SpotifyMeta
+from .models import Candidate, Status, TrackMeta
+from .naming import output_path, unique
+from .net import NetworkError, session, with_retries
+from .sources import Source, build_sources
+from .sources.ytdl import BotCheckError, download
+from .tagger import AUDIO_EXTS, read_tags, write_tags
+from .verify import FP_DIFFERENT, decide, rank
+
+log = logging.getLogger(__name__)
+
+KEEP_CANDIDATES = 6  # stored per job for the review screen (chosen + top 5 alternatives)
+
+
+class Pipeline:
+    def __init__(self, cfg: Config, db: DB, spotify: SpotifyMeta | None = None, sources: list[Source] | None = None):
+        self.cfg = cfg
+        self.db = db
+        self._spotify = spotify
+        self.sources = sources if sources is not None else build_sources(cfg)
+        self.by_name = {s.name: s for s in self.sources}
+        self.deezer = Deezer(db)
+        self.mb = MusicBrainz(db)
+
+    @property
+    def spotify(self) -> SpotifyMeta:
+        if self._spotify is None:
+            self._spotify = SpotifyMeta(self.cfg, self.db)
+        return self._spotify
+
+    def retry(self, fn):
+        return with_retries(fn, retries=self.cfg.network_retries)
+
+    # --- entry point -------------------------------------------------------
+
+    def run_job(self, job: dict) -> str:
+        work = self.cfg.work_dir / f"job-{job['id']}"
+        work.mkdir(parents=True, exist_ok=True)
+        try:
+            status, fields = self._run(job, work)
+        except (NetworkError, BotCheckError, SpotifyError) as e:
+            status, fields = Status.FAILED, {"reason": str(e)[:500]}
+        except Exception as e:  # keep the batch going; the report carries the error
+            log.exception("job %s crashed", job["id"])
+            status, fields = Status.FAILED, {"reason": f"{type(e).__name__}: {e}"[:500]}
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        self.db.update_job(job["id"], status=status, stage=None, **fields)
+        return status
+
+    def _stage(self, job: dict, stage: str) -> None:
+        self.db.update_job(job["id"], stage=stage)
+
+    def _run(self, job: dict, work: Path) -> tuple[str, dict]:
+        self._stage(job, "metadata")
+        meta = job.get("meta") and TrackMeta.from_dict(job["meta"])
+        if not meta:
+            meta = self.retry(lambda: self.spotify.track(job["spotify_id"]))
+            enrich(meta, self.deezer, self.mb)
+        self.db.update_job(
+            job["id"], meta=meta.to_dict(), title=meta.title, artist=", ".join(meta.artists), isrc=meta.isrc
+        )
+
+        if meta.isrc:
+            dup = self.db.claim_isrc(job, meta.isrc)
+            if dup:
+                return Status.DUPLICATE, {"reason": f"same ISRC as job {dup}"}
+            have = self.db.library_path(meta.isrc)
+            if have:
+                return Status.ALREADY, {"path": have, "reason": "same ISRC already in library"}
+
+        self._stage(job, "searching")
+        ranked, rejected = self._search(meta)
+        kept = ranked[:KEEP_CANDIDATES]
+        self.db.update_job(job["id"], candidates=[c.to_dict() for c in kept])
+        if not ranked:
+            return Status.REJECTED, {"reason": _summarize_rejections(rejected)}
+
+        return self._try_candidates(job, meta, ranked[: self.cfg.match.candidates_to_try], work)
+
+    def _search(self, meta: TrackMeta) -> tuple[list[Candidate], list[Candidate]]:
+        """Search sources in priority order; stop once one yields a reviewable candidate."""
+        passing: list[Candidate] = []
+        seen: list[Candidate] = []
+        for src in self.sources:
+            found = self.retry(lambda: src.search(meta, self.cfg.match.max_search_results))
+            seen += found
+            passing += rank(meta, found, self.cfg.match)
+            if passing and max(c.score for c in passing) >= self.cfg.match.review_threshold:
+                break
+        order = {"local": 0, "ytmusic": 1, "youtube": 2}
+        passing.sort(key=lambda c: (-c.score, order.get(c.source, 3)))
+        return passing, [c for c in seen if c.rejected]
+
+    def _try_candidates(self, job: dict, meta: TrackMeta, cands: list[Candidate], work: Path) -> tuple[str, dict]:
+        fp_off = fingerprint.available(self.cfg)
+        reasons: list[str] = []
+        fallback: tuple[Candidate, Path, str] | None = None  # best needs-review file so far
+
+        for c in cands:
+            if fp_off and c.score < self.cfg.match.review_threshold and not c.isrc:
+                reasons.append(f"{c.url}: score {c.score}, no fingerprint to rescue it")
+                continue
+            self._stage(job, f"downloading ({c.source})")
+            path = self.retry(lambda: self.by_name[c.source].fetch(c, work, self.cfg.format))
+
+            self._stage(job, "fingerprinting")
+            fp, detail = self.retry(lambda: fingerprint.check(path, meta, self.cfg, self.mb))
+            status, why = decide(c, fp, self.cfg.match)
+            log.info("job %s candidate %s: %s (%s; %s)", job["id"], c.url, status, why, detail)
+
+            if status == Status.VERIFIED:
+                if fallback:
+                    fallback[1].unlink(missing_ok=True)
+                return self._finish(job, meta, c, path, status, why)
+            if status == Status.REVIEW and fallback is None:
+                fallback = (c, path, why)
+                continue
+            if fp == FP_DIFFERENT:
+                why = detail
+            reasons.append(f"{c.url}: {why}")
+            if not (fallback and fallback[1] == path):
+                path.unlink(missing_ok=True)
+
+        if fallback:
+            c, path, why = fallback
+            return self._finish(job, meta, c, path, Status.REVIEW, why)
+        return Status.REJECTED, {"reason": "; ".join(reasons)[:500] or "no candidate downloaded"}
+
+    # --- writing files -----------------------------------------------------
+
+    def _cover(self, meta: TrackMeta) -> bytes | None:
+        for url in (meta.cover_url, meta.cover_url_fallback):
+            if not url:
+                continue
+            try:
+                r = session.get(url, timeout=20)
+                if r.ok and r.content:
+                    return r.content
+            except Exception as e:
+                log.warning("cover download failed %s: %s", url, e)
+        return None
+
+    def _finish(self, job: dict, meta: TrackMeta, c: Candidate, path: Path, status: str, why: str) -> tuple[str, dict]:
+        self._stage(job, "tagging")
+        cover = self._cover(meta)
+        write_tags(path, meta, cover, status)
+        dest = self.place(path, meta, status, cover)
+        return status, {"path": str(dest), "score": c.score, "source_url": c.url, "reason": why}
+
+    def place(self, path: Path, meta: TrackMeta, status: str, cover: bytes | None = None) -> Path:
+        root = self.cfg.library if status == Status.VERIFIED else self.cfg.review
+        dest = unique(output_path(root, meta, self.cfg.template, self.cfg.singles_template, path.suffix))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(path), dest)
+        if status == Status.VERIFIED:
+            if meta.isrc:
+                self.db.add_to_library(meta.isrc, str(dest))
+            if cover and self.cfg.write_cover_jpg and not meta.is_single:
+                jpg = dest.parent / "cover.jpg"
+                if not jpg.exists():
+                    jpg.write_bytes(cover)
+        return dest
+
+    # --- review actions ----------------------------------------------------
+
+    def approve(self, job: dict) -> Path:
+        """Move a needs-review file into the library."""
+        meta = TrackMeta.from_dict(job["meta"])
+        src = Path(job["path"])
+        cover = self._cover(meta)
+        write_tags(src, meta, cover, Status.VERIFIED)
+        dest = self.place(src, meta, Status.VERIFIED, cover)
+        self.db.update_job(job["id"], status=Status.VERIFIED, path=str(dest), reason="approved in review")
+        return dest
+
+    def reject(self, job: dict) -> None:
+        if job.get("path"):
+            Path(job["path"]).unlink(missing_ok=True)
+        self.db.update_job(job["id"], status=Status.REJECTED, path=None, reason="rejected in review")
+
+    def override(self, job: dict, url: str) -> str:
+        """Use a link the user picked (an alternative or their own paste)."""
+        meta = TrackMeta.from_dict(job["meta"])
+        work = self.cfg.work_dir / f"job-{job['id']}-manual"
+        work.mkdir(parents=True, exist_ok=True)
+        try:
+            path = self.retry(lambda: download(url, work, self.cfg.format, self.cfg.ytdlp_cookies))
+            fp, detail = self.retry(lambda: fingerprint.check(path, meta, self.cfg, self.mb))
+            # The user's choice counts as verification unless the fingerprint says it's another song.
+            status = Status.REVIEW if fp == FP_DIFFERENT else Status.VERIFIED
+            reason = f"manual pick; {detail}" if fp == FP_DIFFERENT else "manual pick"
+            cover = self._cover(meta)
+            write_tags(path, meta, cover, status)
+            if job.get("path"):
+                Path(job["path"]).unlink(missing_ok=True)
+            dest = self.place(path, meta, status, cover)
+            self.db.update_job(job["id"], status=status, path=str(dest), source_url=url, reason=reason, score=None)
+            return status
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    # --- library index -----------------------------------------------------
+
+    def index_library(self) -> int:
+        """Record ISRCs of files already in the library so they are skipped as 'already have'."""
+        known = self.db.library_paths()
+        added = 0
+        review = self.cfg.review.resolve()
+        for p in self.cfg.library.rglob("*"):
+            if p.suffix.lower() not in AUDIO_EXTS or str(p) in known or review in p.resolve().parents:
+                continue
+            try:
+                isrc = read_tags(p).get("isrc")
+            except Exception:
+                continue
+            if isrc:
+                self.db.add_to_library(isrc, str(p))
+                added += 1
+        return added
+
+
+def _summarize_rejections(rejected: list[Candidate]) -> str:
+    if not rejected:
+        return "no search results"
+    counts: dict[str, int] = {}
+    for c in rejected:
+        key = c.rejected
+        counts[key] = counts.get(key, 0) + 1
+    top = sorted(counts.items(), key=lambda kv: -kv[1])[:3]
+    return "no candidate passed filters: " + ", ".join(f"{k} (x{n})" if n > 1 else k for k, n in top)

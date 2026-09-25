@@ -1,0 +1,64 @@
+# spotimeown
+
+Paste Spotify links and get tagged audio files. The tool won't save a file it can't prove is the right recording. Wrong-song matches go to a review list, never into your library.
+
+Spotify supplies metadata only. Audio comes from your local library first, then YouTube Music (official Topic uploads), then plain YouTube as a last resort. Full design: [docs/SPEC.md](docs/SPEC.md).
+
+> Personal use only. Downloading from YouTube without permission goes against YouTube's terms and, for most commercial releases, copyright. For radio or press work, use label and publicist promo files (put them in `local_library`).
+
+## Setup (macOS)
+
+```bash
+brew install ffmpeg chromaprint uv
+uv sync
+cp .env.example .env              # fill in Spotify + AcoustID keys
+cp config.example.toml config.toml
+uv run spotimeown doctor          # shows anything still missing
+```
+
+- **Spotify:** create an app at developer.spotify.com. In Dev Mode the app owner needs Premium. Add `http://127.0.0.1:8888/callback` as a redirect URI and keep `SPOTIFY_REDIRECT_URI` set, because playlists only load for playlists you own or collaborate on, and that requires logging in as yourself. The first run opens a browser to log in.
+- **AcoustID:** free key at acoustid.org/new-application. Without it, fingerprinting is off (see "Without fingerprinting" below).
+- **YouTube bot checks:** run the downloader on your Mac or home network. Datacenter IPs get "confirm you're not a bot" blocks. If you're blocked at home too, export cookies and set `YTDLP_COOKIES`.
+
+## Use
+
+```bash
+uv run spotimeown get https://open.spotify.com/track/...   # tracks, albums, playlists, spotify: URIs, spotify.link
+uv run spotimeown get -f links.txt                         # any text; links are pulled out
+uv run spotimeown get -f data/reports/batch-3.csv          # retry only failed/rejected rows
+uv run spotimeown resume                                   # continue after a crash or closed laptop
+uv run spotimeown review list                              # needs-review tracks + top alternatives
+uv run spotimeown review approve 42 | reject 42 | use 42 <youtube-url>
+uv run spotimeown serve                                    # web UI at http://127.0.0.1:8765
+```
+
+Each batch writes `data/reports/batch-N.csv` with one row per link: status, confidence, source URL, and the reason for any rejection.
+
+## How a match is decided
+
+1. **Search:** local library, then YouTube Music by ISRC, then `artist + title` (top 10), then plain YouTube.
+2. **Hard filters** (fail = never downloaded): length off by more than 5 s (3% over 3 min); no Spotify artist in the candidate's artists/channel; a version word (live, remix, sped up, edit, ...) on one side only.
+3. **Score 0–100:** ISRC hit 35, all artists 20, title similarity 20, length within 2 s 10, official Topic upload 10, album match 5.
+4. **Fingerprint:** Chromaprint → AcoustID → MusicBrainz ISRCs. If Spotify's ISRC matches, the track is verified. If AcoustID confidently says it's another song by another artist, the file is deleted.
+5. **Outcome:** verified (85+ or ISRC fingerprint) → library. 70–84 → `library/_review`. Below 70 → rejected. Plain YouTube is capped at review. Up to 3 candidates are tried per track.
+
+All thresholds live in `config.toml` under `[match]`.
+
+### Without fingerprinting
+
+Without an ISRC hit a candidate can score at most 65, which is under the review threshold. So with fingerprinting off, only ISRC matches get saved. Set up AcoustID, or lower `review_threshold` if you'd rather review more tracks.
+
+## Output
+
+- `m4a` (default) copies YouTube's AAC stream with no re-encode. `opus` is native. `mp3` gets one V0 encode. Local-library files keep their original audio and only get new tags.
+- Tags: title, every artist as a separate value, album artist, album, track/disc, date, ISRC, explicit flag, cover art, label and genre (Deezer, then MusicBrainz), Spotify URL.
+- Path template `{album_artist}/{album}/{disc}-{track:02} {title}.{ext}`, and singles go in `{album_artist}/Singles/`. A `cover.jpg` is written per album folder.
+- Skips tracks whose ISRC is already in the library, and dedupes by track ID and ISRC within a batch.
+
+## Develop
+
+```bash
+uv run pytest
+```
+
+Source adapters live in `src/spotimeown/sources/`. To add one, subclass `Source` (`search` + `fetch`) and register it in `sources/__init__.py`.

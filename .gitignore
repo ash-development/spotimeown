@@ -1,0 +1,12 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+config.toml
+data/
+library/
+*.sqlite
+*.sqlite-*
+.spotify-token

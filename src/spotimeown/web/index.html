@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>spotimeown</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6a66; --line: #e3e1db;
+    --accent: #1f6f4a; --on-accent: #ffffff; --ok: #1f7a4a; --review: #8a5700; --bad: #b3261e; --neutral: #5f6b7a;
+    --chip-ok: #e3f3ea; --chip-review: #fbefd6; --chip-bad: #f9e1df; --chip-neutral: #eceff3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151514; --panel: #1f1f1d; --text: #ecebe6; --muted: #9a9892; --line: #33322f;
+      --accent: #5fc394; --on-accent: #10231a; --ok: #6fd3a0; --review: #f0b650; --bad: #f08a80; --neutral: #a9b4c2;
+      --chip-ok: #1c3528; --chip-review: #3a2d12; --chip-bad: #3d1d1a; --chip-neutral: #2a2e33;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 18px 24px 0; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  nav button { background: none; border: 0; color: var(--muted); font: inherit; padding: 6px 2px; margin-right: 14px;
+               cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button.on { color: var(--text); border-color: var(--accent); }
+  .badge { background: var(--review); color: var(--bg); border-radius: 999px; padding: 0 7px; font-size: 12px; margin-left: 4px; }
+  main { padding: 16px 24px 48px; max-width: 1180px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  textarea { width: 100%; min-height: 120px; resize: vertical; border: 1px dashed var(--line); border-radius: 8px;
+             background: var(--bg); color: var(--text); padding: 10px; font: 13px/1.5 ui-monospace, Menlo, monospace; }
+  textarea.drag { border-color: var(--accent); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; }
+  .btn { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 7px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  .btn.ghost { background: none; color: var(--text); border: 1px solid var(--line); }
+  .btn.danger { background: var(--bad); color: var(--bg); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  input[type=text], select { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 7px; padding: 7px 10px; font: inherit; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .summary { display: flex; gap: 18px; flex-wrap: wrap; margin: 4px 0 12px; }
+  .summary b { font-size: 20px; display: block; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
+  .bar > div { height: 100%; background: var(--accent); transition: width .4s; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 500; color: var(--muted); font-size: 13px; border-top: 0; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  .chip { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 12px; white-space: nowrap; }
+  .s-verified { background: var(--chip-ok); color: var(--ok); }
+  .s-needs_review { background: var(--chip-review); color: var(--review); }
+  .s-rejected, .s-failed { background: var(--chip-bad); color: var(--bad); }
+  .s-queued, .s-running, .s-already_have, .s-duplicate, .s-ignored { background: var(--chip-neutral); color: var(--neutral); }
+  .s-running::before { content: "● "; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .cover { width: 36px; height: 36px; border-radius: 4px; object-fit: cover; background: var(--line); }
+  .reason { color: var(--muted); font-size: 13px; max-width: 420px; overflow-wrap: anywhere; }
+  a { color: var(--accent); }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .side h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .side .big { font-size: 17px; font-weight: 600; }
+  .side img { width: 120px; height: 120px; border-radius: 6px; float: left; margin: 0 12px 8px 0; object-fit: cover; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 8px 0 0; font-size: 13px; clear: both; }
+  dt { color: var(--muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .alts td { font-size: 13px; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+  @media (max-width: 760px) {
+    header, main { padding-left: 16px; padding-right: 16px; }
+    .cmp { grid-template-columns: 1fr; }
+    .hide-sm { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>spotimeown</h1>
+  <nav>
+    <button id="tab-batch" class="on" onclick="show('batch')">Batches</button>
+    <button id="tab-review" onclick="show('review')">Review<span id="review-count"></span></button>
+  </nav>
+  <span class="muted small grow" id="status"></span>
+</header>
+
+<main>
+  <section id="view-batch">
+    <div class="panel">
+      <textarea id="paste" placeholder="Paste Spotify track, album or playlist links (any text works; links are pulled out). Or drop a .txt / .csv file here, including a report CSV to retry failed rows."></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="go" onclick="submitPaste()">Queue</button>
+        <label class="btn ghost" style="cursor:pointer">Choose file<input type="file" accept=".txt,.csv" hidden onchange="loadFile(this.files[0])"></label>
+        <span class="muted small" id="paste-msg"></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row">
+        <select id="batch-select" onchange="selectBatch(+this.value)"></select>
+        <span class="grow"></span>
+        <a id="report-link" class="small" href="#">Download report CSV</a>
+      </div>
+      <div class="summary" id="summary"></div>
+      <div class="bar"><div id="bar" style="width:0"></div></div>
+      <table>
+        <thead><tr><th></th><th>Track</th><th>Status</th><th class="num">Score</th><th class="hide-sm">Details</th></tr></thead>
+        <tbody id="jobs"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="view-review" hidden>
+    <div id="review"></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtTime = (s) => s == null ? "?" : `${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,"0")}`;
+const LABEL = {verified:"verified", needs_review:"needs review", rejected:"rejected", failed:"failed",
+               queued:"queued", running:"running", already_have:"already have", duplicate:"duplicate", ignored:"ignored"};
+let currentBatch = null, view = "batch", reviewSig = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {headers: {"Content-Type": "application/json"}, ...opts});
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+
+function show(v) {
+  view = v;
+  for (const k of ["batch", "review"]) {
+    $("view-" + k).hidden = k !== v;
+    $("tab-" + k).classList.toggle("on", k === v);
+  }
+  if (v === "review") { reviewSig = null; loadReview(); }
+}
+
+// --- paste / file -------------------------------------------------------
+const paste = $("paste");
+paste.addEventListener("dragover", e => { e.preventDefault(); paste.classList.add("drag"); });
+paste.addEventListener("dragleave", () => paste.classList.remove("drag"));
+paste.addEventListener("drop", e => { e.preventDefault(); paste.classList.remove("drag"); if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]); });
+async function loadFile(f) { if (f) paste.value = await f.text(); }
+
+async function submitPaste() {
+  const text = paste.value.trim();
+  if (!text) return;
+  $("go").disabled = true;
+  $("paste-msg").textContent = "Expanding albums and playlists…";
+  try {
+    const r = await api("/api/batches", {method: "POST", body: JSON.stringify({text})});
+    $("paste-msg").textContent = `Batch ${r.id}: ${r.tracks} track(s) queued` + (r.ignored.length ? `, ${r.ignored.length} line(s) ignored` : "");
+    paste.value = "";
+    await loadBatches(r.id);
+  } catch (e) {
+    $("paste-msg").textContent = e.message;
+  } finally {
+    $("go").disabled = false;
+  }
+}
+
+// --- batches ------------------------------------------------------------
+async function loadBatches(select) {
+  const list = await api("/api/batches");
+  const sel = $("batch-select");
+  sel.innerHTML = list.map(b => `<option value="${b.id}">Batch ${b.id} · ${b.total} tracks · ${new Date(b.created_at*1000).toLocaleString()}</option>`).join("")
+    || "<option>No batches yet</option>";
+  if (select || (!currentBatch && list.length)) selectBatch(select || list[0].id);
+}
+
+function selectBatch(id) {
+  currentBatch = id;
+  $("batch-select").value = id;
+  $("report-link").href = `/api/batches/${id}/report.csv`;
+  refreshBatch();
+}
+
+async function refreshBatch() {
+  if (!currentBatch) return;
+  const b = await api(`/api/batches/${currentBatch}`);
+  const s = b.summary, total = b.jobs.length;
+  const done = b.jobs.filter(j => !["queued","running"].includes(j.status)).length;
+  $("bar").style.width = total ? `${100*done/total}%` : 0;
+  const order = ["verified","needs_review","rejected","failed","already_have","duplicate","queued","running","ignored"];
+  $("summary").innerHTML = order.filter(k => s[k]).map(k => `<div><b>${s[k]}</b><span class="chip s-${k}">${LABEL[k]}</span></div>`).join("")
+    + `<div><b>${done}/${total}</b><span class="muted small">done</span></div>`;
+  $("jobs").innerHTML = b.jobs.map(j => `
+    <tr>
+      <td>${j.cover ? `<img class="cover" src="${esc(j.cover)}" alt="">` : `<div class="cover"></div>`}</td>
+      <td><div>${esc(j.title || "…")}</div><div class="muted small">${esc(j.artist || j.spotify_url)}</div></td>
+      <td><span class="chip s-${j.status}">${LABEL[j.status] || j.status}</span>${j.stage ? `<div class="muted small">${esc(j.stage)}</div>` : ""}</td>
+      <td class="num">${j.score ?? ""}</td>
+      <td class="reason hide-sm">${esc(j.reason || "")}${j.source_url ? ` <a href="${esc(j.source_url)}" target="_blank" rel="noopener">source</a>` : ""}
+        ${["failed","rejected"].includes(j.status) ? ` <a href="#" onclick="retry(${j.id});return false">retry</a>` : ""}
+        ${j.status === "needs_review" ? ` <a href="#" onclick="show('review');return false">review</a>` : ""}</td>
+    </tr>`).join("")
+    + b.ignored.map(t => `<tr><td></td><td class="muted small">${esc(t)}</td><td><span class="chip s-ignored">ignored</span></td><td></td><td class="hide-sm"></td></tr>`).join("");
+}
+
+async function retry(id) { await api(`/api/jobs/${id}/retry`, {method: "POST"}); refreshBatch(); }
+
+// --- review -------------------------------------------------------------
+async function loadReview() {
+  const jobs = await api("/api/review");
+  $("review-count").innerHTML = jobs.length ? `<span class="badge">${jobs.length}</span>` : "";
+  if (view !== "review") return;
+  // Only redraw when the set of jobs changes, so playing audio and typed links survive polling.
+  const sig = jobs.map(j => `${j.id}:${j.source_url}`).join(",");
+  if (sig === reviewSig) return;
+  reviewSig = sig;
+  if (!jobs.length) { $("review").innerHTML = `<div class="panel empty">Nothing needs review.</div>`; return; }
+  $("review").innerHTML = jobs.map(reviewCard).join("");
+}
+
+function reviewCard(j) {
+  const m = j.meta || {};
+  const cands = j.candidates || [];
+  const chosen = cands.find(c => c.url === j.source_url) || {};
+  const alts = cands.filter(c => c.url !== j.source_url).slice(0, 5);
+  const bd = chosen.breakdown ? Object.entries(chosen.breakdown).map(([k,v]) => `${k} ${v}`).join(", ") : "";
+  return `
+  <div class="panel" id="rv-${j.id}">
+    <div class="cmp">
+      <div class="side">
+        <h3>Spotify</h3>
+        ${m.cover_url ? `<img src="${esc(m.cover_url)}" alt="">` : ""}
+        <div class="big">${esc(m.title)}</div>
+        <div>${esc((m.artists || []).join(", "))}</div>
+        <div class="muted small">${esc(m.album)}</div>
+        <dl>
+          <dt>Length</dt><dd>${fmtTime(m.duration_ms/1000)}</dd>
+          <dt>ISRC</dt><dd>${esc(m.isrc || "none")}</dd>
+          <dt>Link</dt><dd><a href="${esc(j.spotify_url)}" target="_blank" rel="noopener">open in Spotify</a></dd>
+        </dl>
+      </div>
+      <div class="side">
+        <h3>Candidate · score ${j.score ?? "?"}</h3>
+        <div class="big">${esc(chosen.title || "")}</div>
+        <div>${esc((chosen.artists || []).join(", ") || chosen.channel || "")}</div>
+        <div class="muted small">${esc(chosen.album || "")}</div>
+        <dl>
+          <dt>Length</dt><dd>${fmtTime(chosen.duration_s)}</dd>
+          <dt>Why review</dt><dd>${esc(j.reason)}</dd>
+          <dt>Points</dt><dd>${esc(bd)}</dd>
+          <dt>Source</dt><dd><a href="${esc(j.source_url)}" target="_blank" rel="noopener">${esc(j.source_url)}</a></dd>
+        </dl>
+        <audio controls preload="none" src="/api/jobs/${j.id}/audio" style="width:100%;margin-top:8px"
+               data-dur="${(m.duration_ms||0)/1000}" onplay="previewClip(this)"></audio>
+        <div class="muted small">Plays a 15-second clip from the middle of the track.</div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" onclick="act(${j.id}, 'approve')">Approve</button>
+      <button class="btn danger" onclick="act(${j.id}, 'reject')">Reject and delete</button>
+      <span class="grow"></span>
+      <input type="text" id="url-${j.id}" placeholder="Paste your own YouTube link" style="min-width:260px">
+      <button class="btn ghost" onclick="useUrl(${j.id}, $('url-${j.id}').value)">Use link</button>
+    </div>
+    ${alts.length ? `<table class="alts" style="margin-top:12px">
+      <thead><tr><th>Alternatives</th><th></th><th class="num">Len</th><th class="num">Score</th><th></th></tr></thead>
+      <tbody>${alts.map(c => `<tr>
+        <td>${esc(c.title)}<div class="muted">${esc((c.artists||[]).join(", ") || c.channel)} · ${esc(c.source)}</div></td>
+        <td><a href="${esc(c.url)}" target="_blank" rel="noopener">listen</a></td>
+        <td class="num">${fmtTime(c.duration_s)}</td><td class="num">${c.score}</td>
+        <td><button class="btn ghost" onclick="useUrl(${j.id}, '${esc(c.url)}')">Use this</button></td></tr>`).join("")}</tbody>
+    </table>` : ""}
+    <div class="muted small" id="msg-${j.id}"></div>
+  </div>`;
+}
+
+function previewClip(a) {
+  const dur = +a.dataset.dur || a.duration || 60;
+  if (!a.dataset.started) { a.dataset.started = 1; a.currentTime = Math.max(0, dur * 0.4); }
+  const stopAt = a.currentTime + 15;
+  const t = setInterval(() => { if (a.currentTime >= stopAt || a.paused) { a.pause(); clearInterval(t); } }, 250);
+}
+
+async function act(id, what) {
+  $(`msg-${id}`).textContent = "Working…";
+  try { await api(`/api/jobs/${id}/${what}`, {method: "POST"}); loadReview(); refreshBatch(); }
+  catch (e) { $(`msg-${id}`).textContent = e.message; }
+}
+
+async function useUrl(id, url) {
+  if (!url) return;
+  $(`msg-${id}`).textContent = "Downloading and fingerprinting…";
+  try {
+    const r = await api(`/api/jobs/${id}/use`, {method: "POST", body: JSON.stringify({url})});
+    $(`msg-${id}`).textContent = r.status === "verified" ? "Saved to library." : "Fingerprint disagrees; still in review.";
+    loadReview(); refreshBatch();
+  } catch (e) { $(`msg-${id}`).textContent = e.message; }
+}
+
+// --- polling ------------------------------------------------------------
+async function tick() {
+  try {
+    const st = await api("/api/status");
+    $("status").textContent = `${st.busy ? "working" : "idle"} · ${st.format} · ${st.library}`;
+    if (view === "batch") await refreshBatch();
+    await loadReview();
+  } catch (e) { $("status").textContent = "server not reachable"; }
+}
+loadBatches().then(tick);
+setInterval(tick, 1500);
+</script>
+</body>
+</html>

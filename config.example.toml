@@ -1,0 +1,37 @@
+# Copy to config.toml and edit. Every key is optional; missing keys use these defaults.
+
+[paths]
+library = "library"          # verified files go here
+review = "library/_review"   # needs-review files go here
+data = "data"                # SQLite job state, API cache, temp downloads
+local_library = []           # folders to check before downloading (Bandcamp, promos)
+
+[output]
+format = "m4a"               # m4a | opus | mp3 (local-library files keep their original format)
+template = "{album_artist}/{album}/{disc}-{track:02} {title}.{ext}"
+singles_template = "{album_artist}/Singles/{title}.{ext}"
+write_cover_jpg = true
+
+[queue]
+concurrency = 3
+delay_min = 0.5              # random delay before each job, seconds
+delay_max = 2.0
+network_retries = 3
+
+[match]
+max_search_results = 10
+candidates_to_try = 3        # downloads attempted per track before giving up
+length_tolerance_s = 5
+length_tolerance_pct = 3     # used instead for tracks over 3 minutes
+verify_threshold = 85
+review_threshold = 70
+isrc_points = 35
+artist_points = 20
+title_points = 20
+length_points = 10
+official_points = 10
+album_points = 5
+fingerprint = true
+fingerprint_min_score = 0.5  # AcoustID result score to consider a result at all
+fingerprint_confident = 0.9  # AcoustID score needed to declare "different song"
+youtube_fallback = true      # plain YouTube, never auto-verified
