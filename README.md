@@ -31,7 +31,7 @@ uv run spotimeown resume                                   # continue after a cr
 uv run spotimeown review list                              # needs-review tracks + top alternatives
 uv run spotimeown review approve 42 | reject 42 | use 42 <youtube-url>
 uv run spotimeown retag                                    # rewrite tags on files already downloaded
-uv run spotimeown serve                                    # web UI at http://127.0.0.1:8765
+uv run spotimeown serve                                    # web UI at http://127.0.0.1:8765 (Open folder shows a song in Finder)
 ```
 
 Each batch writes `data/reports/batch-N.csv` with one row per link: status, confidence, source URL, and the reason for any rejection.

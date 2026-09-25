@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -106,8 +108,8 @@ def create_app(cfg: Config, db: DB, pipe: Pipeline) -> FastAPI:
     def job(job_id: int):
         return job_or_404(job_id)
 
-    @app.get("/api/jobs/{job_id}/audio")
-    def audio(job_id: int):
+    def library_file(job_id: int) -> Path:
+        """The job's file, only if it exists inside the library or review folder."""
         path = job_or_404(job_id).get("path")
         if not path or not Path(path).exists():
             raise HTTPException(404, "no file")
@@ -115,7 +117,24 @@ def create_app(cfg: Config, db: DB, pipe: Pipeline) -> FastAPI:
         roots = (cfg.library.resolve(), cfg.review.resolve())
         if not any(r == p or r in p.parents for r in roots):
             raise HTTPException(403, "outside library")
-        return FileResponse(p)
+        return p
+
+    @app.get("/api/jobs/{job_id}/audio")
+    def audio(job_id: int):
+        return FileResponse(library_file(job_id))
+
+    @app.post("/api/jobs/{job_id}/reveal")
+    def reveal(job_id: int):
+        """Open the song's folder with the file selected, on the machine running the server."""
+        p = library_file(job_id)
+        if sys.platform == "darwin":
+            cmd = ["open", "-R", str(p)]
+        elif sys.platform == "win32":
+            cmd = ["explorer", f"/select,{p}"]
+        else:
+            cmd = ["xdg-open", str(p.parent)]
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"ok": True}
 
     @app.post("/api/jobs/{job_id}/approve")
     def approve(job_id: int):
