@@ -5,7 +5,7 @@ import pytest
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 
-from spotimeown.tagger import read_tags, write_tags
+from spotimeown.tagger import pretty_date, read_tags, write_tags
 
 from .conftest import make_meta
 
@@ -64,3 +64,22 @@ def test_m4a_explicit_and_cover(tmp_path):
     assert t["rtng"] == [1]
     assert t["covr"]
     assert t["trkn"] == [(2, 11)]
+
+
+def test_pretty_date():
+    assert pretty_date("2001-09-11") == "September 11, 2001"
+    assert pretty_date("2004-06") == "June 2004"
+    assert pretty_date("1999") == "1999"
+    assert pretty_date("") == ""
+
+
+def test_mp3_visible_fields(tmp_path):
+    p = tmp_path / "t.mp3"
+    silence(p)
+    write_tags(p, make_meta(artists=["The Killers", "Guest Star"], release_date="2001-09-11"), None)
+    t = ID3(p)
+    assert t["TIT2"].text == ["Mr. Brightside"]
+    assert t["TPE1"].text == ["The Killers, Guest Star"]
+    assert t["TALB"].text == ["Hot Fuss"]
+    assert str(t["TDRC"].text[0]) == "2001"
+    assert t.getall("COMM")[0].text == ["September 11, 2001"]

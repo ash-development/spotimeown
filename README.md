@@ -51,7 +51,7 @@ Without an ISRC hit a candidate can score at most 65, which is under the review 
 ## Output
 
 - `m4a` (default) copies YouTube's AAC stream with no re-encode. `opus` is native. `mp3` gets one V0 encode. Local-library files keep their original audio and only get new tags.
-- Tags: title, every artist as a separate value, album artist, album, track/disc, date, ISRC, explicit flag, cover art, label and genre (Deezer, then MusicBrainz), Spotify URL.
+- Tags: title, artist (every artist, e.g. "Lil Nas X, Billy Ray Cyrus", with separate values in `ARTISTS` for Plex/Apple Music), album, year, comment = release date ("June 21, 2019"), album artist, track/disc, ISRC, explicit flag, cover art, label and genre (Deezer, then MusicBrainz), Spotify URL.
 - Path template `{album_artist}/{album}/{disc}-{track:02} {title}.{ext}`, and singles go in `{album_artist}/Singles/`. A `cover.jpg` is written per album folder.
 - Skips tracks whose ISRC is already in the library, and dedupes by track ID and ISRC within a batch.
 
