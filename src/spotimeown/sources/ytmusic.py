@@ -7,6 +7,7 @@ from pathlib import Path
 
 import requests
 from ytmusicapi import YTMusic
+from ytmusicapi.exceptions import YTMusicServerError
 
 from ..models import Candidate, TrackMeta
 from ..net import NetworkError
@@ -34,6 +35,11 @@ class YTMusicSource(Source):
             return self.yt.search(query, filter=filter, limit=limit) or []
         except requests.RequestException as e:
             raise NetworkError(f"YouTube Music search: {e}") from e
+        except YTMusicServerError as e:
+            # YouTube answers some queries (e.g. ISRCs it doesn't index) with a 400; that means "no results".
+            if "HTTP 5" in str(e) or "HTTP 429" in str(e):
+                raise NetworkError(f"YouTube Music search: {e}") from e
+            return []
 
     def search(self, meta: TrackMeta, limit: int) -> list[Candidate]:
         out: list[Candidate] = []

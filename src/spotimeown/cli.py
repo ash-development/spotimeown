@@ -156,6 +156,9 @@ def cmd_doctor(args) -> None:
     ]
     for name, ok, fix in checks:
         print(f"{'ok ' if ok else 'MISSING'}  {name}" + ("" if ok else f"  ->  {fix}"))
+    if cfg.acoustid_api_key:
+        err = fingerprint.check_key(cfg.acoustid_api_key)
+        print(f"{'ok ' if not err else 'BAD'}  AcoustID key accepted" + (f"  ->  {err}" if err else ""))
     why = fingerprint.available(cfg)
     print(f"fingerprinting: {'on' if not why else 'off (' + why + ')'}")
     print(f"library: {cfg.library.resolve()}\nreview:  {cfg.review.resolve()}\nformat:  {cfg.format}")

@@ -111,3 +111,10 @@ def test_plain_youtube_never_verified(mcfg):
     c = make_cand(source="youtube", score=100)
     assert decide(c, FP_MATCH, mcfg)[0] == Status.REVIEW
     assert decide(c, FP_NONE, mcfg)[0] == Status.REVIEW
+
+
+def test_isrc_points_need_matching_title(mcfg):
+    # Same artist, same length, wrong song returned by an ISRC search that YouTube doesn't index.
+    c = make_cand(title="Somebody Told Me", album="Hot Fuss")
+    s, b = score(make_meta(), c, mcfg)
+    assert "isrc" not in b and s < mcfg.review_threshold

@@ -45,6 +45,11 @@ def check(path: Path, meta: TrackMeta, cfg: Config, mb: MusicBrainz) -> tuple[st
     except acoustid.FingerprintGenerationError as e:
         return FP_NONE, f"fpcalc failed: {e}"
 
+    if resp.get("status") != "ok":
+        err = (resp.get("error") or {}).get("message", "unknown error")
+        log.warning("AcoustID lookup failed: %s", err)
+        return FP_NONE, f"AcoustID error: {err}"
+
     results = sorted(
         (r for r in resp.get("results", []) if r.get("score", 0) >= cfg.match.fingerprint_min_score),
         key=lambda r: -r["score"],
@@ -78,3 +83,13 @@ def check(path: Path, meta: TrackMeta, cfg: Config, mb: MusicBrainz) -> tuple[st
             return FP_DIFFERENT, f"fingerprint is '{rec['title']}' by {who}"
 
     return FP_NONE, "AcoustID match without Spotify's ISRC"
+
+
+def check_key(key: str) -> str | None:
+    """None if AcoustID accepts the key, otherwise its error message."""
+    try:
+        resp = acoustid.lookup(key, "AQAAAA", 1, meta="recordings")  # dummy print: only the key is judged
+    except acoustid.WebServiceError as e:
+        return str(e)
+    err = (resp.get("error") or {}).get("message", "")
+    return err if "api key" in err.lower() else None

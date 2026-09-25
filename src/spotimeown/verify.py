@@ -13,6 +13,8 @@ FP_MATCH = "isrc_match"
 FP_DIFFERENT = "different_song"
 FP_NONE = "no_data"
 
+ISRC_MIN_TITLE_SIMILARITY = 80
+
 
 def _haystack(c: Candidate) -> str:
     return " ".join([*c.artists, c.channel])
@@ -51,7 +53,9 @@ def title_similarity(meta: TrackMeta, c: Candidate) -> float:
 
 def score(meta: TrackMeta, c: Candidate, cfg: MatchConfig) -> tuple[int, dict]:
     b: dict[str, int] = {}
-    if c.found_by_isrc:
+    similarity = title_similarity(meta, c)
+    # An ISRC search on an unindexed code returns unrelated songs, so the hit only counts if the title agrees.
+    if c.found_by_isrc and similarity >= ISRC_MIN_TITLE_SIMILARITY:
         b["isrc"] = cfg.isrc_points
 
     hay = _haystack(c)
@@ -61,7 +65,7 @@ def score(meta: TrackMeta, c: Candidate, cfg: MatchConfig) -> tuple[int, dict]:
     elif present[0]:
         b["artist"] = cfg.artist_points // 2  # primary present, a featured artist missing
 
-    b["title"] = round(cfg.title_points * title_similarity(meta, c) / 100)
+    b["title"] = round(cfg.title_points * similarity / 100)
 
     if c.duration_s is not None and abs(c.duration_s - meta.duration_s) <= 2:
         b["length"] = cfg.length_points

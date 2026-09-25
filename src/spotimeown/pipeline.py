@@ -130,6 +130,8 @@ class Pipeline:
                 continue
             if fp == FP_DIFFERENT:
                 why = detail
+            elif detail:
+                why = f"{why} ({detail})"
             reasons.append(f"{c.url}: {why}")
             if not (fallback and fallback[1] == path):
                 path.unlink(missing_ok=True)
