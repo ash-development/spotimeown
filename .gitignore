@@ -10,3 +10,4 @@ library/
 *.sqlite
 *.sqlite-*
 .spotify-token
+.memsearch/
