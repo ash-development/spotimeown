@@ -28,6 +28,19 @@ uv run spotimeown doctor          # shows anything still missing
 
 Double-click `spotimeown` to start the web UI in the background and open it in Chrome. Double-clicking again while it's running just opens Chrome. Double-click `Stop spotimeown` to shut it down. The server log is in `data/serve.log`.
 
+## Sharing with others (WMSC staff)
+
+Run it on your Mac and share it with Tailscale. Downloads still happen on your home connection, which YouTube doesn't block. Staff log in with a shared password, then download files (one at a time, or a whole batch as a zip) to upload to NexGen.
+
+1. Set `SPOTIMEOWN_PASSWORD` in `.env`. Without it, only your own computer can use the site.
+2. Start the site (Desktop shortcut or `uv run spotimeown serve`).
+3. Log in to Tailscale, then share it:
+   - **Funnel** (staff just open a link, no install): `tailscale funnel --bg 8765`
+   - **Tailnet only** (more private, each person installs Tailscale): `tailscale serve --bg 8765`, then share your Mac with them from the Tailscale admin console.
+4. `tailscale funnel status` (or `serve status`) shows the https link to send.
+
+Your Mac has to be on and awake for staff to use it. Open folder only appears on your own computer.
+
 ## Use
 
 ```bash

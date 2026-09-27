@@ -1,24 +1,31 @@
-"""Local web UI: paste box, live progress per track, review screen."""
+"""Web UI: paste box, live progress per track, review screen, downloads for staff."""
 
 from __future__ import annotations
 
 import logging
 import subprocess
 import sys
+import tempfile
 import threading
+import time
+import zipfile
 from pathlib import Path
+from urllib.parse import parse_qs
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 
 from .. import report
 from ..config import Config
 from ..db import DB
 from ..links import extract_links
-from ..models import Status
+from ..models import Status, TrackMeta
+from ..naming import safe
 from ..pipeline import Pipeline
 from ..runner import Runner, create_batch
+from . import auth
 
 log = logging.getLogger(__name__)
 INDEX = Path(__file__).with_name("index.html")
@@ -59,6 +66,40 @@ def create_app(cfg: Config, db: DB, pipe: Pipeline) -> FastAPI:
     app = FastAPI(title="spotimeown")
     worker = Worker(pipe)
     lock = threading.Lock()  # review actions touch files; one at a time
+    secret = auth.load_secret(cfg.data)
+
+    @app.middleware("http")
+    async def require_login(request: Request, call_next):
+        path = request.url.path
+        if path == "/login":
+            return await call_next(request)
+        if not cfg.web_password:
+            # No password: only this computer may use the site.
+            if auth.is_local(request):
+                return await call_next(request)
+            return PlainTextResponse("Set SPOTIMEOWN_PASSWORD in .env to let other people use spotimeown.", 403)
+        if auth.token_ok(secret, request.cookies.get(auth.COOKIE)):
+            return await call_next(request)
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": "log in first"}, 401)
+        return RedirectResponse("/login", 303)
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_page():
+        return auth.LOGIN_PAGE.replace("{error}", "")
+
+    @app.post("/login")
+    async def login(request: Request):
+        form = parse_qs((await request.body()).decode())
+        if not cfg.web_password or not auth.password_ok((form.get("password") or [""])[0], cfg.web_password):
+            time.sleep(1)  # slow down guessing
+            return HTMLResponse(auth.LOGIN_PAGE.replace("{error}", '<div class="err">Wrong password.</div>'), 401)
+        resp = RedirectResponse("/", 303)
+        resp.set_cookie(
+            auth.COOKIE, auth.make_token(secret), max_age=auth.SESSION_DAYS * 86400, httponly=True,
+            samesite="lax", secure=request.headers.get("x-forwarded-proto") == "https",
+        )
+        return resp
 
     def job_or_404(job_id: int) -> dict:
         job = db.job(job_id)
@@ -71,8 +112,10 @@ def create_app(cfg: Config, db: DB, pipe: Pipeline) -> FastAPI:
         return INDEX.read_text()
 
     @app.get("/api/status")
-    def status():
-        return {"busy": worker.busy, "format": cfg.format, "library": str(cfg.library.resolve())}
+    def status(request: Request):
+        local = auth.is_local(request)
+        return {"busy": worker.busy, "format": cfg.format, "local": local,
+                "library": str(cfg.library.resolve()) if local else ""}
 
     @app.get("/api/batches")
     def batches():
@@ -123,9 +166,42 @@ def create_app(cfg: Config, db: DB, pipe: Pipeline) -> FastAPI:
     def audio(job_id: int):
         return FileResponse(library_file(job_id))
 
+    @app.get("/api/jobs/{job_id}/download")
+    def download(job_id: int):
+        p = library_file(job_id)
+        return FileResponse(p, filename=download_name(job_or_404(job_id), p))
+
+    @app.get("/api/batches/{batch_id}/download.zip")
+    def download_batch(batch_id: int):
+        """Every saved track in the batch (verified or already in the library) as one zip."""
+        files = []
+        for j in db.jobs(batch_id):
+            if j["status"] in (Status.VERIFIED, Status.ALREADY) and j.get("path"):
+                try:
+                    files.append((library_file(j["id"]), download_name(j, Path(j["path"]))))
+                except HTTPException:
+                    continue
+        if not files:
+            raise HTTPException(404, "no saved tracks in this batch yet")
+        tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False, dir=cfg.work_dir)
+        used: set[str] = set()
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:  # audio is already compressed
+            for path, name in files:
+                stem, ext = name.rsplit(".", 1)
+                n, final = 2, name
+                while final.lower() in used:
+                    final, n = f"{stem} ({n}).{ext}", n + 1
+                used.add(final.lower())
+                z.write(path, final)
+        tmp.close()
+        return FileResponse(tmp.name, filename=f"spotimeown-batch-{batch_id}.zip",
+                            background=BackgroundTask(Path(tmp.name).unlink, missing_ok=True))
+
     @app.post("/api/jobs/{job_id}/reveal")
-    def reveal(job_id: int):
+    def reveal(job_id: int, request: Request):
         """Open the song's folder with the file selected, on the machine running the server."""
+        if not auth.is_local(request):
+            raise HTTPException(403, "Open folder only works on the computer running spotimeown")
         p = library_file(job_id)
         if sys.platform == "darwin":
             cmd = ["open", "-R", str(p)]
@@ -162,6 +238,15 @@ def create_app(cfg: Config, db: DB, pipe: Pipeline) -> FastAPI:
         return {"ok": True}
 
     return app
+
+
+def download_name(job: dict, path: Path) -> str:
+    """"Artist - Title.mp3": readable for whoever uploads it to NexGen."""
+    meta = job.get("meta")
+    if meta:
+        m = TrackMeta.from_dict(meta)
+        return f"{safe(', '.join(m.artists))} - {safe(m.title)}{path.suffix}"
+    return path.name
 
 
 def _slim(j: dict) -> dict:

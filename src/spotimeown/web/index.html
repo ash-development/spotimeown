@@ -37,7 +37,7 @@
   .btn.ghost { background: none; color: var(--text); border: 1px solid var(--line); }
   .btn.danger { background: var(--bad); color: var(--bg); }
   .btn:disabled { opacity: .5; cursor: default; }
-  .btn.mini { padding: 2px 9px; font-size: 12px; margin-left: 6px; }
+  .btn.mini { padding: 2px 9px; font-size: 12px; margin-left: 6px; text-decoration: none; display: inline-block; }
   input[type=text], select { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 7px; padding: 7px 10px; font: inherit; }
   .muted { color: var(--muted); }
   .small { font-size: 13px; }
@@ -100,7 +100,8 @@
       <div class="row">
         <select id="batch-select" onchange="selectBatch(+this.value)"></select>
         <span class="grow"></span>
-        <a id="report-link" class="small" href="#">Download report CSV</a>
+        <a id="zip-link" class="btn ghost mini" href="#" download>Download all saved (zip)</a>
+        <a id="report-link" class="small" href="#">Report CSV</a>
       </div>
       <div class="summary" id="summary"></div>
       <div class="bar"><div id="bar"></div></div>
@@ -122,10 +123,11 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 const fmtTime = (s) => s == null ? "?" : `${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,"0")}`;
 const LABEL = {verified:"verified", needs_review:"needs review", rejected:"rejected", failed:"failed",
                queued:"queued", running:"running", already_have:"already have", duplicate:"duplicate", ignored:"ignored"};
-let currentBatch = null, view = "batch", reviewSig = null, batchSig = null;
+let currentBatch = null, view = "batch", reviewSig = null, batchSig = null, isLocal = false;
 
 async function api(path, opts = {}) {
   const r = await fetch(path, {headers: {"Content-Type": "application/json"}, ...opts});
+  if (r.status === 401) { location.href = "/login"; throw new Error("log in first"); }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
 }
@@ -177,6 +179,7 @@ function selectBatch(id) {
   batchSig = null;
   $("batch-select").value = id;
   $("report-link").href = `/api/batches/${id}/report.csv`;
+  $("zip-link").href = `/api/batches/${id}/download.zip`;
   refreshBatch();
 }
 
@@ -200,7 +203,8 @@ async function refreshBatch() {
       <td><span class="chip s-${j.status}">${LABEL[j.status] || j.status}</span>${j.stage ? `<div class="muted small">${esc(j.stage)}</div>` : ""}</td>
       <td class="num">${j.score ?? ""}</td>
       <td class="reason hide-sm">${esc(j.reason || "")}${j.source_url ? ` <a href="${esc(j.source_url)}" target="_blank" rel="noopener">source</a>` : ""}
-        ${j.path && ["verified","needs_review","already_have"].includes(j.status) ? ` <button class="btn ghost mini" onclick="reveal(${j.id})" title="${esc(j.path)}" aria-label="Open folder">Open folder</button>` : ""}
+        ${j.path && ["verified","already_have"].includes(j.status) ? ` <a class="btn ghost mini" href="/api/jobs/${j.id}/download" download>Download</a>` : ""}
+        ${isLocal && j.path && ["verified","needs_review","already_have"].includes(j.status) ? ` <button class="btn ghost mini" onclick="reveal(${j.id})" title="${esc(j.path)}" aria-label="Open folder">Open folder</button>` : ""}
         ${["failed","rejected"].includes(j.status) ? ` <a href="#" onclick="retry(${j.id});return false">retry</a>` : ""}
         ${j.status === "needs_review" ? ` <a href="#" onclick="show('review');return false">review</a>` : ""}</td>
     </tr>`).join("")
@@ -267,7 +271,7 @@ function reviewCard(j) {
     <div class="row" style="margin-top:12px">
       <button class="btn" onclick="act(${j.id}, 'approve')">Approve</button>
       <button class="btn danger" onclick="act(${j.id}, 'reject')">Reject and delete</button>
-      <button class="btn ghost" onclick="reveal(${j.id})">Open folder</button>
+      ${isLocal ? `<button class="btn ghost" onclick="reveal(${j.id})">Open folder</button>` : ""}
       <span class="grow"></span>
       <input type="text" id="url-${j.id}" placeholder="Paste your own YouTube link" style="min-width:260px">
       <button class="btn ghost" onclick="useUrl(${j.id}, $('url-${j.id}').value)">Use link</button>
@@ -311,7 +315,8 @@ async function useUrl(id, url) {
 async function tick() {
   try {
     const st = await api("/api/status");
-    $("status").textContent = `${st.busy ? "working" : "idle"} · ${st.format} · ${st.library}`;
+    if (st.local !== isLocal) { isLocal = st.local; batchSig = reviewSig = null; }
+    $("status").textContent = [st.busy ? "working" : "idle", st.format, st.library].filter(Boolean).join(" · ");
     if (view === "batch") await refreshBatch();
     await loadReview();
   } catch (e) { $("status").textContent = "server not reachable"; }

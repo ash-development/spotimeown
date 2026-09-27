@@ -54,6 +54,7 @@ class Config:
     spotify_redirect_uri: str = ""
     acoustid_api_key: str = ""
     ytdlp_cookies: str = ""
+    web_password: str = ""  # required login for the web UI when other people can reach it
 
     @property
     def db_path(self) -> Path:
@@ -96,6 +97,7 @@ def load_config(path: str | Path | None = None, env_file: str | Path | None = No
     cfg.spotify_redirect_uri = os.getenv("SPOTIFY_REDIRECT_URI", "")
     cfg.acoustid_api_key = os.getenv("ACOUSTID_API_KEY", "")
     cfg.ytdlp_cookies = os.getenv("YTDLP_COOKIES", "")
+    cfg.web_password = os.getenv("SPOTIMEOWN_PASSWORD", "")
 
     if cfg.format not in ("m4a", "opus", "mp3"):
         raise ValueError(f"output.format must be m4a, opus or mp3, got {cfg.format!r}")
