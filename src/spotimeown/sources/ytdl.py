@@ -12,10 +12,11 @@ from ..net import NetworkError
 _NETWORK_HINTS = ("timed out", "connection", "temporary failure", "http error 5", "http error 429", "network")
 
 # Source AAC is copied into M4A; anything else is encoded once. Opus is YouTube's native format.
+# "/best" is the last resort: some signed-in (age-restricted) videos only offer a combined video+audio stream.
 _FORMATS = {
-    "m4a": ("bestaudio[ext=m4a]/bestaudio", {"preferredcodec": "m4a", "preferredquality": "256"}),
-    "opus": ("bestaudio[acodec=opus]/bestaudio", {"preferredcodec": "opus"}),
-    "mp3": ("bestaudio", {"preferredcodec": "mp3", "preferredquality": "0"}),  # V0
+    "m4a": ("bestaudio[ext=m4a]/bestaudio/best", {"preferredcodec": "m4a", "preferredquality": "256"}),
+    "opus": ("bestaudio[acodec=opus]/bestaudio/best", {"preferredcodec": "opus"}),
+    "mp3": ("bestaudio/best", {"preferredcodec": "mp3", "preferredquality": "0"}),  # V0
 }
 
 

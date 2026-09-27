@@ -3,8 +3,8 @@
 # Used by the Desktop shortcut; safe to double-click repeatedly.
 
 cd "$(dirname "$0")/.." || exit 1
-# Apps launched from Finder get a bare PATH; uv, ffmpeg and fpcalc live in these.
-export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+# Apps launched from Finder get a bare PATH; uv, ffmpeg, fpcalc and deno (YouTube challenges) live in these.
+export PATH="$HOME/.local/bin:$HOME/.deno/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 PORT=8765
 URL="http://127.0.0.1:$PORT"

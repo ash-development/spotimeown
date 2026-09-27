@@ -9,7 +9,7 @@ Spotify supplies metadata only. Audio comes from your local library first, then 
 ## Setup (macOS)
 
 ```bash
-brew install ffmpeg chromaprint uv
+brew install ffmpeg chromaprint uv deno   # deno 2+: yt-dlp needs it for YouTube's JS challenges
 uv sync
 cp .env.example .env              # fill in Spotify + AcoustID keys
 cp config.example.toml config.toml
