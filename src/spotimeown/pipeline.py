@@ -15,7 +15,7 @@ from .models import Candidate, Status, TrackMeta
 from .naming import output_path, unique
 from .net import NetworkError, session, with_retries
 from .sources import Source, build_sources
-from .sources.ytdl import BotCheckError, download
+from .sources.ytdl import AGE_FIX, AgeRestrictedError, BotCheckError, UnavailableError, auth_opts, download
 from .tagger import AUDIO_EXTS, read_tags, write_tags
 from .verify import FP_DIFFERENT, decide, rank
 
@@ -108,13 +108,20 @@ class Pipeline:
         fp_off = fingerprint.available(self.cfg)
         reasons: list[str] = []
         fallback: tuple[Candidate, Path, str] | None = None  # best needs-review file so far
+        age_blocked = False
 
         for c in cands:
             if fp_off and c.score < self.cfg.match.review_threshold and not c.isrc:
                 reasons.append(f"{c.url}: score {c.score}, no fingerprint to rescue it")
                 continue
             self._stage(job, f"downloading ({c.source})")
-            path = self.retry(lambda: self.by_name[c.source].fetch(c, work, self.cfg.format))
+            try:
+                path = self.retry(lambda: self.by_name[c.source].fetch(c, work, self.cfg.format))
+            except (AgeRestrictedError, UnavailableError) as e:
+                # One bad upload shouldn't sink the track: note it and try the next candidate.
+                age_blocked = age_blocked or isinstance(e, AgeRestrictedError)
+                reasons.append(f"{c.url}: {'age-restricted' if isinstance(e, AgeRestrictedError) else e}")
+                continue
 
             self._stage(job, "fingerprinting")
             fp, detail = self.retry(lambda: fingerprint.check(path, meta, self.cfg, self.mb))
@@ -139,6 +146,9 @@ class Pipeline:
         if fallback:
             c, path, why = fallback
             return self._finish(job, meta, c, path, Status.REVIEW, why)
+        if age_blocked:
+            # Not a matching problem: signing in fixes it, so it's a retryable failure.
+            return Status.FAILED, {"reason": AGE_FIX}
         return Status.REJECTED, {"reason": "; ".join(reasons)[:500] or "no candidate downloaded"}
 
     # --- writing files -----------------------------------------------------
@@ -199,7 +209,8 @@ class Pipeline:
         work = self.cfg.work_dir / f"job-{job['id']}-manual"
         work.mkdir(parents=True, exist_ok=True)
         try:
-            path = self.retry(lambda: download(url, work, self.cfg.format, self.cfg.ytdlp_cookies))
+            auth = auth_opts(self.cfg.ytdlp_cookies, self.cfg.ytdlp_cookies_browser)
+            path = self.retry(lambda: download(url, work, self.cfg.format, auth))
             fp, detail = self.retry(lambda: fingerprint.check(path, meta, self.cfg, self.mb))
             # The user's choice counts as verification unless the fingerprint says it's another song.
             status = Status.REVIEW if fp == FP_DIFFERENT else Status.VERIFIED

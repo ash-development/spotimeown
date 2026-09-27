@@ -16,14 +16,13 @@ from .ytdl import download
 class YouTubeSource(Source):
     name = "youtube"
 
-    def __init__(self, cookies: str = ""):
-        self.cookies = cookies
+    def __init__(self, auth: dict | None = None):
+        self.auth = auth or {}
 
     def search(self, meta: TrackMeta, limit: int) -> list[Candidate]:
         query = f"ytsearch{limit}:{meta.artists[0]} {meta.title}"
         opts = {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True}
-        if self.cookies:
-            opts["cookiefile"] = self.cookies
+        opts.update(self.auth)
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(query, download=False)
@@ -49,4 +48,4 @@ class YouTubeSource(Source):
         return out
 
     def fetch(self, c: Candidate, dest_dir: Path, fmt: str) -> Path:
-        return download(c.url, dest_dir, fmt, self.cookies)
+        return download(c.url, dest_dir, fmt, self.auth)

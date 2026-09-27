@@ -54,6 +54,7 @@ class Config:
     spotify_redirect_uri: str = ""
     acoustid_api_key: str = ""
     ytdlp_cookies: str = ""
+    ytdlp_cookies_browser: str = ""  # e.g. "chrome": use that browser's YouTube login
     web_password: str = ""  # required login for the web UI when other people can reach it
 
     @property
@@ -97,6 +98,7 @@ def load_config(path: str | Path | None = None, env_file: str | Path | None = No
     cfg.spotify_redirect_uri = os.getenv("SPOTIFY_REDIRECT_URI", "")
     cfg.acoustid_api_key = os.getenv("ACOUSTID_API_KEY", "")
     cfg.ytdlp_cookies = os.getenv("YTDLP_COOKIES", "")
+    cfg.ytdlp_cookies_browser = os.getenv("YTDLP_COOKIES_FROM_BROWSER", "")
     cfg.web_password = os.getenv("SPOTIMEOWN_PASSWORD", "")
 
     if cfg.format not in ("m4a", "opus", "mp3"):

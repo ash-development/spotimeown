@@ -20,8 +20,8 @@ ISRC_TRUSTED_RESULTS = 1  # ISRC search pads with unrelated songs after the real
 class YTMusicSource(Source):
     name = "ytmusic"
 
-    def __init__(self, cookies: str = ""):
-        self.cookies = cookies
+    def __init__(self, auth: dict | None = None):
+        self.auth = auth or {}
         self._local = threading.local()  # YTMusic keeps a requests session; one per thread
 
     @property
@@ -61,7 +61,7 @@ class YTMusicSource(Source):
         return out
 
     def fetch(self, c: Candidate, dest_dir: Path, fmt: str) -> Path:
-        return download(c.url, dest_dir, fmt, self.cookies)
+        return download(c.url, dest_dir, fmt, self.auth)
 
 
 def _to_candidate(r: dict, found_by_isrc: bool = False) -> Candidate | None:

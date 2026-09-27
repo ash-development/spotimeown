@@ -23,7 +23,31 @@ class BotCheckError(Exception):
     """YouTube wants a 'confirm you're not a bot' check. Run from a home network or set cookies."""
 
 
-def download(url: str, dest_dir: Path, fmt: str, cookies: str = "") -> Path:
+class AgeRestrictedError(Exception):
+    """YouTube only plays this video to a signed-in adult account (common for explicit songs)."""
+
+
+class UnavailableError(Exception):
+    """Video removed, private, or blocked in this country."""
+
+
+AGE_FIX = "age-restricted on YouTube: set YTDLP_COOKIES_FROM_BROWSER=chrome in .env (Chrome signed in to YouTube)"
+_AGE_HINTS = ("confirm your age", "age-restricted", "inappropriate for some users")
+_UNAVAILABLE_HINTS = ("video unavailable", "private video", "not available in your country", "has been removed")
+
+
+def auth_opts(cookie_file: str = "", browser: str = "") -> dict:
+    """yt-dlp options for a YouTube login: a browser's cookies, or an exported cookies.txt."""
+    if browser:
+        # "chrome" or "chrome:Profile 2" (yt-dlp's browser[:profile] form)
+        name, _, profile = browser.partition(":")
+        return {"cookiesfrombrowser": (name.strip(), profile.strip() or None)}
+    if cookie_file:
+        return {"cookiefile": cookie_file}
+    return {}
+
+
+def download(url: str, dest_dir: Path, fmt: str, auth: dict | None = None) -> Path:
     fmt_selector, pp = _FORMATS[fmt]
     opts = {
         "format": fmt_selector,
@@ -34,15 +58,18 @@ def download(url: str, dest_dir: Path, fmt: str, cookies: str = "") -> Path:
         "noplaylist": True,
         "postprocessors": [{"key": "FFmpegExtractAudio", **pp}],
     }
-    if cookies:
-        opts["cookiefile"] = cookies
+    opts.update(auth or {})
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
     except DownloadError as e:
         msg = str(e).lower()
+        if any(h in msg for h in _AGE_HINTS):
+            raise AgeRestrictedError(AGE_FIX) from e
         if "not a bot" in msg or "sign in to confirm" in msg:
             raise BotCheckError(str(e)) from e
+        if any(h in msg for h in _UNAVAILABLE_HINTS):
+            raise UnavailableError(str(e).removeprefix("ERROR: ")[:200]) from e
         if any(h in msg for h in _NETWORK_HINTS):
             raise NetworkError(str(e)) from e
         raise

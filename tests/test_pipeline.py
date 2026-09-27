@@ -117,3 +117,41 @@ def test_song_name_is_searched(pipe):
     batch = create_batch(pipe, extract_links("Killers All These Things"))
     jobs = pipe.db.jobs(batch)
     assert [(j["spotify_id"], j["query"]) for j in jobs] == [(IDS["trap"], "Killers All These Things")]
+
+
+class AgeGatedSource(FakeSource):
+    """First upload is age-restricted; optionally the second works."""
+
+    def __init__(self, second_ok: bool):
+        self.second_ok = second_ok
+
+    def search(self, meta, limit):
+        return [make_cand(id="gated"), make_cand(id="ok", found_by_isrc=False)]
+
+    def fetch(self, c, dest_dir, fmt):
+        from spotimeown.sources.ytdl import AGE_FIX, AgeRestrictedError
+        if c.id == "gated" or not self.second_ok:
+            raise AgeRestrictedError(AGE_FIX)
+        return super().fetch(c, dest_dir, fmt)
+
+
+@pytest.mark.parametrize("second_ok", [True, False])
+def test_age_restricted_upload(pipe, cfg, second_ok):
+    cfg.match.review_threshold = 60  # let the non-ISRC fallback through without a fingerprint
+    pipe.sources = [AgeGatedSource(second_ok)]
+    pipe.by_name = {"ytmusic": pipe.sources[0]}
+    batch = create_batch(pipe, extract_links("https://open.spotify.com/track/" + IDS["good"]))
+    Runner(pipe).run(batch)
+    job = pipe.db.jobs(batch)[0]
+    if second_ok:
+        assert job["status"] == Status.REVIEW and job["source_url"].endswith("v=abc")
+    else:
+        assert job["status"] == Status.FAILED and "YTDLP_COOKIES_FROM_BROWSER" in job["reason"]
+
+
+def test_auth_opts():
+    from spotimeown.sources.ytdl import auth_opts
+    assert auth_opts() == {}
+    assert auth_opts("c.txt") == {"cookiefile": "c.txt"}
+    assert auth_opts("c.txt", "chrome") == {"cookiesfrombrowser": ("chrome", None)}
+    assert auth_opts(browser="chrome:Profile 2") == {"cookiesfrombrowser": ("chrome", "Profile 2")}

@@ -172,6 +172,8 @@ def cmd_doctor(args) -> None:
         ("Spotify credentials", bool(cfg.spotify_client_id and cfg.spotify_client_secret), "fill in .env"),
         ("Spotify user login (playlists)", bool(cfg.spotify_redirect_uri), "set SPOTIFY_REDIRECT_URI in .env"),
         ("AcoustID key", bool(cfg.acoustid_api_key), "https://acoustid.org/new-application"),
+        ("YouTube login (age-restricted songs)", bool(cfg.ytdlp_cookies_browser or cfg.ytdlp_cookies),
+         "set YTDLP_COOKIES_FROM_BROWSER=chrome in .env"),
     ]
     for name, ok, fix in checks:
         print(f"{'ok ' if ok else 'MISSING'}  {name}" + ("" if ok else f"  ->  {fix}"))
