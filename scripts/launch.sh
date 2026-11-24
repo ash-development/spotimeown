@@ -11,7 +11,15 @@ URL="http://127.0.0.1:$PORT"
 
 if ! curl -s -o /dev/null "$URL"; then
   mkdir -p data
-  nohup uv run spotimeown serve --port "$PORT" >> data/serve.log 2>&1 &
+  uv sync -q >> data/serve.log 2>&1
+  # YouTube changes often and old yt-dlp versions break ("The page needs to be reloaded").
+  # Pull the newest yt-dlp + challenge solver at most once a day; offline or failing is fine.
+  stamp=data/.ytdlp-updated
+  if [[ ! -f $stamp || -n $(find "$stamp" -mtime +0) ]]; then
+    uv pip install -q -U "yt-dlp[default]" yt-dlp-ejs >> data/serve.log 2>&1 && touch "$stamp"
+  fi
+  # --no-sync keeps the updated yt-dlp instead of resetting it to the version in uv.lock
+  nohup uv run --no-sync spotimeown serve --port "$PORT" >> data/serve.log 2>&1 &
   for _ in {1..60}; do
     curl -s -o /dev/null "$URL" && break
     sleep 0.5
