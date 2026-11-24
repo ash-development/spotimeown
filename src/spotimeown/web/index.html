@@ -206,6 +206,8 @@ async function refreshBatch() {
         ${j.path && ["verified","already_have"].includes(j.status) ? ` <a class="btn ghost mini" href="/api/jobs/${j.id}/download" download>Download</a>` : ""}
         ${isLocal && j.path && ["verified","needs_review","already_have"].includes(j.status) ? ` <button class="btn ghost mini" onclick="reveal(${j.id})" title="${esc(j.path)}" aria-label="Open folder">Open folder</button>` : ""}
         ${["failed","rejected"].includes(j.status) ? ` <a href="#" onclick="retry(${j.id});return false">retry</a>` : ""}
+        ${["failed","rejected"].includes(j.status) && j.has_meta ? ` <button class="btn ghost mini" onclick="useLinkFor(${j.id})">Use a link</button>` : ""}
+        <div class="small" id="msg-${j.id}"></div>
         ${j.status === "needs_review" ? ` <a href="#" onclick="show('review');return false">review</a>` : ""}</td>
     </tr>`).join("")
     + b.ignored.map(t => `<tr><td></td><td class="muted small">${esc(t)}</td><td><span class="chip s-ignored">ignored</span></td><td></td><td class="hide-sm"></td></tr>`).join("");
@@ -214,6 +216,11 @@ async function refreshBatch() {
 async function reveal(id) {
   try { await api(`/api/jobs/${id}/reveal`, {method: "POST"}); }
   catch (e) { alert(`Couldn't open folder: ${e.message}`); }
+}
+
+async function useLinkFor(id) {
+  const url = prompt("Paste the YouTube link for this song. It will be downloaded, tagged and fingerprint-checked.");
+  if (url && url.trim()) useUrl(id, url.trim());
 }
 
 async function retry(id) { await api(`/api/jobs/${id}/retry`, {method: "POST"}); refreshBatch(); }

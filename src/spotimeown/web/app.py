@@ -253,4 +253,4 @@ def _slim(j: dict) -> dict:
     meta = j.get("meta") or {}
     return {
         k: j[k] for k in ("id", "spotify_url", "status", "stage", "title", "artist", "score", "source_url", "reason", "path", "query")
-    } | {"cover": meta.get("cover_url"), "album": meta.get("album")}
+    } | {"cover": meta.get("cover_url"), "album": meta.get("album"), "has_meta": bool(meta)}
