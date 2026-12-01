@@ -30,7 +30,9 @@ def expand(pipeline: Pipeline, extracted: Extracted) -> tuple[list[tuple[str, st
             elif link.kind == "album":
                 ids = pipeline.retry(lambda: pipeline.spotify.album_track_ids(link.id))
             else:
-                ids = pipeline.retry(lambda: pipeline.spotify.playlist_track_ids(link.id))
+                ids, episodes = pipeline.retry(lambda: pipeline.spotify.playlist_items(link.id))
+                if episodes:
+                    ignored.append(f"{link.url} ({episodes} podcast episode{'s' if episodes != 1 else ''} skipped)")
         except (SpotifyError, NetworkError) as e:
             ignored.append(f"{link.url} ({e})")
             continue

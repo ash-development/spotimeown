@@ -71,21 +71,31 @@ class SpotifyMeta:
         return pick_search_result(query, (res.get("tracks") or {}).get("items") or [])
 
     def playlist_track_ids(self, playlist_id: str) -> list[str]:
-        """Needs user login; Spotify only returns items for playlists you own or collaborate on."""
-        ids, path = [], f"playlists/{playlist_id}/items?limit=50"
+        return self.playlist_items(playlist_id)[0]
+
+    def playlist_items(self, playlist_id: str) -> tuple[list[str], int]:
+        """Song IDs in a playlist, plus how many podcast episodes were left out.
+
+        Needs user login; Spotify only returns items for playlists you own or collaborate on.
+        """
+        ids, episodes, path = [], 0, f"playlists/{playlist_id}/items?limit=50"
         while path:
             page = self._cached(f"sp:page:{path}", path, max_age=3600)
             for it in page.get("items", []):
                 track = (it or {}).get("item") or (it or {}).get("track")  # renamed in 2026
-                if track and track.get("type") == "track" and track.get("id") and not track.get("is_local"):
+                if track and track.get("type") == "episode":
+                    episodes += 1
+                elif track and track.get("type") == "track" and track.get("id") and not track.get("is_local"):
                     ids.append(track["id"])
             path = _next_path(page.get("next"))
+        if not ids and episodes:
+            raise SpotifyError(f"playlist only has podcast episodes ({episodes}); podcasts are skipped")
         if not ids:
             raise SpotifyError(
                 "playlist returned no tracks: Spotify only shares playlists you own or collaborate on. "
                 "Save a copy to your account, and set SPOTIFY_REDIRECT_URI to log in."
             )
-        return ids
+        return ids, episodes
 
 
 _FILLER = {"by", "feat", "ft", "featuring", "with", "x", "and"}

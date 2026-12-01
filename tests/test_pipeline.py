@@ -42,6 +42,9 @@ class FakeSpotify:
     def album_track_ids(self, aid):
         return [IDS["good"], IDS["meh"]]
 
+    def playlist_items(self, pid):
+        return [IDS["good"]], 2
+
 
 class FakeSource(Source):
     name = "ytmusic"
@@ -111,6 +114,13 @@ def test_review_then_approve(pipe, cfg):
     dest = pipe.approve(job)
     assert cfg.library in dest.parents and cfg.review not in dest.parents
     assert pipe.db.job(job["id"])["status"] == Status.VERIFIED
+
+
+def test_playlist_podcasts_skipped(pipe):
+    url = "https://open.spotify.com/playlist/" + "p" * 22
+    batch = create_batch(pipe, extract_links(url))
+    assert [j["spotify_id"] for j in pipe.db.jobs(batch)] == [IDS["good"]]
+    assert pipe.db.ignored(batch) == [f"{url} (2 podcast episodes skipped)"]
 
 
 def test_song_name_is_searched(pipe):
