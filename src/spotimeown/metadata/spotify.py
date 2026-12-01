@@ -70,27 +70,29 @@ class SpotifyMeta:
         res = self._cached(f"sp:search:{query.lower()}", "search", {"q": query, "type": "track", "limit": 10})
         return pick_search_result(query, (res.get("tracks") or {}).get("items") or [])
 
+    def episode(self, episode_id: str) -> TrackMeta:
+        e = self._cached(f"sp:episode:{episode_id}", f"episodes/{episode_id}", {"market": "US"})
+        return episode_meta(e)
+
     def playlist_track_ids(self, playlist_id: str) -> list[str]:
         return self.playlist_items(playlist_id)[0]
 
-    def playlist_items(self, playlist_id: str) -> tuple[list[str], int]:
-        """Song IDs in a playlist, plus how many podcast episodes were left out.
+    def playlist_items(self, playlist_id: str) -> tuple[list[str], list[str]]:
+        """Song IDs and podcast episode IDs in a playlist, in playlist order.
 
         Needs user login; Spotify only returns items for playlists you own or collaborate on.
         """
-        ids, episodes, path = [], 0, f"playlists/{playlist_id}/items?limit=50"
+        ids, episodes, path = [], [], f"playlists/{playlist_id}/items?limit=50"
         while path:
             page = self._cached(f"sp:page:{path}", path, max_age=3600)
             for it in page.get("items", []):
                 track = (it or {}).get("item") or (it or {}).get("track")  # renamed in 2026
-                if track and track.get("type") == "episode":
-                    episodes += 1
+                if track and track.get("type") == "episode" and track.get("id"):
+                    episodes.append(track["id"])
                 elif track and track.get("type") == "track" and track.get("id") and not track.get("is_local"):
                     ids.append(track["id"])
             path = _next_path(page.get("next"))
-        if not ids and episodes:
-            raise SpotifyError(f"playlist only has podcast episodes ({episodes}); podcasts are skipped")
-        if not ids:
+        if not ids and not episodes:
             raise SpotifyError(
                 "playlist returned no tracks: Spotify only shares playlists you own or collaborate on. "
                 "Save a copy to your account, and set SPOTIFY_REDIRECT_URI to log in."
@@ -138,6 +140,31 @@ def _next_path(url: str | None) -> str | None:
     if not url:
         return None
     return url.split("/v1/", 1)[1]
+
+
+def episode_meta(e: dict) -> TrackMeta:
+    """A podcast episode as tags: title = episode, artist and album = show name."""
+    show = e.get("show") or {}
+    images = sorted(e.get("images") or show.get("images") or [], key=lambda i: -(i.get("width") or 0))
+    name = show.get("name") or "Podcast"
+    return TrackMeta(
+        spotify_id=e["id"],
+        title=e["name"],
+        artists=[name],
+        album=name,
+        album_artist=name,
+        track_number=1,
+        disc_number=1,
+        release_date=e.get("release_date") or "",
+        duration_ms=e.get("duration_ms") or 0,
+        isrc=None,
+        explicit=bool(e.get("explicit")),
+        cover_url=images[0]["url"] if images else None,
+        album_type="podcast",
+        url=(e.get("external_urls") or {}).get("spotify") or f"https://open.spotify.com/episode/{e['id']}",
+        label=show.get("publisher"),
+        genre="Podcast",
+    )
 
 
 def to_meta(t: dict, album: dict) -> TrackMeta:

@@ -33,13 +33,20 @@ def fields(meta: TrackMeta, ext: str) -> dict:
         "track": meta.track_number,
         "disc": meta.disc_number,
         "year": (meta.release_date or "")[:4],
+        "date": meta.release_date or "",
         "isrc": meta.isrc or "",
         "ext": ext.lstrip("."),
     }
 
 
+PODCAST_TEMPLATE = "Podcasts/{album}/{date} {title}.{ext}"
+
+
 def output_path(root: Path, meta: TrackMeta, template: str, singles_template: str, ext: str) -> Path:
-    tmpl = singles_template if meta.is_single else template
+    if meta.album_type == "podcast":
+        tmpl = PODCAST_TEMPLATE
+    else:
+        tmpl = singles_template if meta.is_single else template
     rel = string.Formatter().vformat(tmpl, (), _SafeFields(fields(meta, ext)))
     # Values were sanitized before formatting, so any "/" left came from the template itself.
     return root.joinpath(*[p for p in rel.split("/") if p])

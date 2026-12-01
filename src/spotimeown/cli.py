@@ -78,7 +78,7 @@ def cmd_get(args) -> None:
     if not extracted:
         sys.exit("no Spotify links or song names found")
     print(f"found {len(extracted.links)} link(s) and {len(extracted.queries)} song name(s); looking them up...")
-    batch_id = create_batch(pipe, extracted, source="cli")
+    batch_id = create_batch(pipe, extracted, source="cli", podcasts=args.podcasts)
     print(f"batch {batch_id}: {len(db.jobs(batch_id))} track(s) queued")
     _run_batch(cfg, db, pipe, batch_id)
 
@@ -207,6 +207,8 @@ def main(argv: list[str] | None = None) -> None:
     g = sub.add_parser("get", help="download Spotify links (tracks, albums, playlists) or song names")
     g.add_argument("links", nargs="*", help="links, or song names in quotes (\"The Killers - Mr Brightside\")")
     g.add_argument("-f", "--file", action="append", help=".txt/.csv file with links, or a report CSV to retry; '-' for stdin")
+    g.add_argument("--no-podcasts", dest="podcasts", action="store_false",
+                   help="skip podcast episodes in playlists")
     g.set_defaults(fn=cmd_get)
 
     r = sub.add_parser("resume", help="continue unfinished jobs after a crash or quit")

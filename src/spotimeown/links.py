@@ -13,15 +13,15 @@ from .models import Status
 
 _URL_RE = re.compile(
     r"https?://open\.spotify\.com/(?:intl-[a-z]{2}(?:-[a-z]{2})?/)?(?:embed/)?"
-    r"(track|album|playlist|artist)/([A-Za-z0-9]{22})"
+    r"(track|album|playlist|artist|episode|show)/([A-Za-z0-9]{22})"
 )
-_URI_RE = re.compile(r"spotify:(track|album|playlist|artist):([A-Za-z0-9]{22})")
+_URI_RE = re.compile(r"spotify:(track|album|playlist|artist|episode|show):([A-Za-z0-9]{22})")
 _SHORT_RE = re.compile(r"https?://spotify\.link/[A-Za-z0-9]+")
 
 
 @dataclass(frozen=True)
 class SpotifyLink:
-    kind: str  # track | album | playlist | artist
+    kind: str  # track | album | playlist | artist | episode | show
     id: str
 
     @property
@@ -98,8 +98,9 @@ def extract_links(text: str, resolve=resolve_short_link) -> Extracted:
                     ignored.append(f"{hit} (short link did not resolve)")
                     continue
                 hit = sub[0][1]
-            if hit.kind == "artist":
-                ignored.append(f"{hit.url} (artist links not supported)")
+            if hit.kind in ("artist", "show"):
+                what = "artist" if hit.kind == "artist" else "podcast show (link one episode instead)"
+                ignored.append(f"{hit.url} ({what} links not supported)")
                 continue
             links.append(hit)
     return Extracted(links=links, ignored=ignored, queries=queries)

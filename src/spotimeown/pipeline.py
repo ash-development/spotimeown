@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import fingerprint, inbox
+from . import fingerprint, inbox, podcast
 from .config import Config
 from .db import DB
 from .metadata.enrich import Deezer, MusicBrainz, enrich
@@ -66,8 +66,11 @@ class Pipeline:
 
     def _run(self, job: dict, work: Path) -> tuple[str, dict]:
         self._stage(job, "metadata")
+        is_episode = "/episode/" in job["spotify_url"]
         meta = job.get("meta") and TrackMeta.from_dict(job["meta"])
-        if not meta:
+        if not meta and is_episode:
+            meta = self.retry(lambda: self.spotify.episode(job["spotify_id"]))
+        elif not meta:
             meta = self.retry(lambda: self.spotify.track(job["spotify_id"]))
             enrich(meta, self.deezer, self.mb)
         self.db.update_job(
@@ -86,6 +89,8 @@ class Pipeline:
                     inbox.archive(self.cfg.inbox, Path(job["source_file"]))
                 return Status.ALREADY, {"path": have, "reason": "same ISRC already in library"}
 
+        if is_episode:
+            return self._run_episode(job, meta, work)
         if job.get("source_file"):
             return self._run_inbox(job, meta, work)
 
@@ -97,6 +102,26 @@ class Pipeline:
             return Status.REJECTED, {"reason": _summarize_rejections(rejected)}
 
         return self._try_candidates(job, meta, ranked[: self.cfg.match.candidates_to_try], work)
+
+    def _run_episode(self, job: dict, meta: TrackMeta, work: Path) -> tuple[str, dict]:
+        """Podcast episode: the publisher's own file from the show's RSS feed. No YouTube, no fingerprint."""
+        self._stage(job, "finding podcast feed")
+        try:
+            url, confident, why = self.retry(lambda: podcast.find_audio(meta, self.db))
+        except podcast.PodcastError as e:
+            return Status.REJECTED, {"reason": str(e)}
+        self._stage(job, "downloading (podcast feed)")
+        try:
+            raw = self.retry(lambda: podcast.download(url, work / "episode.audio"))
+        except podcast.PodcastError as e:
+            return Status.FAILED, {"reason": str(e)}
+        ext = _sniff_ext(raw)
+        src = raw.rename(raw.with_suffix(ext))
+        c = Candidate(source="podcast", id=str(src), url=url, title=meta.title, artists=meta.artists, official=True)
+        path = _COPY.fetch(c, work / "out", self.cfg.format)
+        status = Status.VERIFIED if confident else Status.REVIEW
+        status_out, fields = self._finish(job, meta, c, path, status, why)
+        return status_out, {**fields, "score": None}
 
     def _run_inbox(self, job: dict, meta: TrackMeta, work: Path) -> tuple[str, dict]:
         """An inbox file: the only candidate is the file itself. Never searches or downloads."""
@@ -295,6 +320,7 @@ class _Copy:
     """
 
     def fetch(self, c: Candidate, dest_dir: Path, fmt: str) -> Path:
+        dest_dir.mkdir(parents=True, exist_ok=True)
         src = Path(c.id)
         ext = src.suffix.lower()
         if ext == f".{fmt}" or (fmt != "mp3" and ext not in _UNTAGGABLE):
@@ -311,6 +337,18 @@ class _Copy:
 
 
 _COPY = _Copy()
+
+
+def _sniff_ext(path: Path) -> str:
+    """Podcast enclosures are nearly always MP3; check the bytes rather than trust the URL."""
+    head = path.read_bytes()[:12]
+    if head[:3] == b"ID3" or head[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return ".mp3"
+    if head[4:8] == b"ftyp":
+        return ".m4a"
+    if head[:4] == b"OggS":
+        return ".ogg"
+    return ".mp3"
 
 
 def _summarize_rejections(rejected: list[Candidate]) -> str:

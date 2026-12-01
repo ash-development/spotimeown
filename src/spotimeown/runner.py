@@ -18,28 +18,42 @@ from .pipeline import Pipeline
 log = logging.getLogger(__name__)
 
 
-def expand(pipeline: Pipeline, extracted: Extracted) -> tuple[list[tuple[str, str, str | None]], list[str]]:
-    """Turn links and song names into (track_id, url, query) triples. Order kept, first occurrence wins."""
+def expand(
+    pipeline: Pipeline, extracted: Extracted, podcasts: bool = True
+) -> tuple[list[tuple[str, str, str | None]], list[str]]:
+    """Turn links and song names into (id, url, query) triples. Order kept, first occurrence wins.
+
+    Podcast episodes are left out when `podcasts` is off; the ignored list says how many.
+    """
     tracks: list[tuple[str, str, str | None]] = []
     ignored = list(extracted.ignored)
     seen: set[str] = set()
     for link in extracted.links:
+        episodes: list[str] = []
         try:
-            if link.kind == "track":
+            if link.kind == "episode":
+                ids, episodes = [], [link.id]
+            elif link.kind == "track":
                 ids = [link.id]
             elif link.kind == "album":
                 ids = pipeline.retry(lambda: pipeline.spotify.album_track_ids(link.id))
             else:
                 ids, episodes = pipeline.retry(lambda: pipeline.spotify.playlist_items(link.id))
-                if episodes:
-                    ignored.append(f"{link.url} ({episodes} podcast episode{'s' if episodes != 1 else ''} skipped)")
         except (SpotifyError, NetworkError) as e:
             ignored.append(f"{link.url} ({e})")
             continue
-        for tid in ids:
-            if tid not in seen:
-                seen.add(tid)
-                tracks.append((tid, f"https://open.spotify.com/track/{tid}", None))
+        if episodes and not podcasts:
+            n = len(episodes)
+            what = "podcast episode" if link.kind == "episode" else f"{n} podcast episode{'s' if n != 1 else ''}"
+            ignored.append(f"{link.url} ({what} skipped)")
+            episodes = []
+        if not ids and not episodes and link.kind == "playlist":
+            ignored.append(f"{link.url} (playlist has no songs)")
+        for kind, items in (("track", ids), ("episode", episodes)):
+            for tid in items:
+                if tid not in seen:
+                    seen.add(tid)
+                    tracks.append((tid, f"https://open.spotify.com/{kind}/{tid}", None))
     for query in extracted.queries:
         try:
             hit = pipeline.retry(lambda: pipeline.spotify.search_track(query))
@@ -54,8 +68,8 @@ def expand(pipeline: Pipeline, extracted: Extracted) -> tuple[list[tuple[str, st
     return tracks, ignored
 
 
-def create_batch(pipeline: Pipeline, extracted: Extracted, source: str = "") -> int:
-    tracks, ignored = expand(pipeline, extracted)
+def create_batch(pipeline: Pipeline, extracted: Extracted, source: str = "", podcasts: bool = True) -> int:
+    tracks, ignored = expand(pipeline, extracted, podcasts)
     return pipeline.db.create_batch(tracks, ignored, source)
 
 

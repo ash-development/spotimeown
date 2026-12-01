@@ -33,6 +33,7 @@ INDEX = Path(__file__).with_name("index.html")
 
 class Paste(BaseModel):
     text: str
+    podcasts: bool = True
 
 
 class UseUrl(BaseModel):
@@ -163,7 +164,7 @@ def create_app(cfg: Config, db: DB, pipe: Pipeline) -> FastAPI:
         extracted = extract_links(body.text)
         if not extracted:
             raise HTTPException(400, "no Spotify links or song names found")
-        batch_id = create_batch(pipe, extracted, source="web")
+        batch_id = create_batch(pipe, extracted, source="web", podcasts=body.podcasts)
         worker.wake.set()
         return {"id": batch_id, "tracks": len(db.jobs(batch_id)), "ignored": db.ignored(batch_id)}
 

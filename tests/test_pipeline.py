@@ -43,7 +43,7 @@ class FakeSpotify:
         return [IDS["good"], IDS["meh"]]
 
     def playlist_items(self, pid):
-        return [IDS["good"]], 2
+        return [IDS["good"]], ["e" * 22, "f" * 22]
 
 
 class FakeSource(Source):
@@ -118,9 +118,14 @@ def test_review_then_approve(pipe, cfg):
 
 def test_playlist_podcasts_skipped(pipe):
     url = "https://open.spotify.com/playlist/" + "p" * 22
-    batch = create_batch(pipe, extract_links(url))
+    batch = create_batch(pipe, extract_links(url), podcasts=False)
     assert [j["spotify_id"] for j in pipe.db.jobs(batch)] == [IDS["good"]]
     assert pipe.db.ignored(batch) == [f"{url} (2 podcast episodes skipped)"]
+
+    with_pods = create_batch(pipe, extract_links(url))
+    urls = [j["spotify_url"] for j in pipe.db.jobs(with_pods)]
+    assert urls[1:] == ["https://open.spotify.com/episode/" + "e" * 22, "https://open.spotify.com/episode/" + "f" * 22]
+    assert pipe.db.ignored(with_pods) == []
 
 
 def test_song_name_is_searched(pipe):
@@ -165,3 +170,42 @@ def test_auth_opts():
     assert auth_opts("c.txt") == {"cookiefile": "c.txt"}
     assert auth_opts("c.txt", "chrome") == {"cookiesfrombrowser": ("chrome", None)}
     assert auth_opts(browser="chrome:Profile 2") == {"cookiesfrombrowser": ("chrome", "Profile 2")}
+
+
+FEED = b"""<?xml version="1.0"?><rss><channel>
+<item><title>Ep 41: Other</title><pubDate>Mon, 01 Jan 2024 10:00:00 GMT</pubDate><enclosure url="https://cdn.example/41.mp3"/></item>
+<item><title>Ep 42: The Answer</title><pubDate>Tue, 02 Jan 2024 10:00:00 GMT</pubDate><enclosure url="https://cdn.example/42.mp3"/></item>
+</channel></rss>"""
+
+
+def test_podcast_episode(pipe, cfg, monkeypatch):
+    from spotimeown import podcast
+
+    ep = make_meta(spotify_id="e" * 22, title="Ep 42: The Answer", artists=["Show"], album="Show", album_artist="Show",
+                   isrc=None, album_type="podcast", release_date="2024-01-02", genre="Podcast",
+                   url="https://open.spotify.com/episode/" + "e" * 22)
+    pipe._spotify.episode = lambda eid: ep
+    monkeypatch.setattr(podcast, "find_feed", lambda show, pub, db: "https://feed.example/rss")
+    monkeypatch.setattr(podcast, "_feed_items", lambda url, db: podcast.parse_feed(FEED))
+
+    def fake_download(url, dest):
+        assert url == "https://cdn.example/42.mp3"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc", "-t", "1",
+                        "-c:a", "libmp3lame", "-f", "mp3", str(dest)], check=True)
+        return dest
+
+    monkeypatch.setattr(podcast, "download", fake_download)
+    cfg.format = "mp3"
+    batch = create_batch(pipe, extract_links("https://open.spotify.com/episode/" + "e" * 22), podcasts=True)
+    Runner(pipe).run(batch)
+    job = pipe.db.jobs(batch)[0]
+    assert job["status"] == Status.VERIFIED, job["reason"]
+    assert Path(job["path"]) == cfg.library / "Podcasts" / "Show" / "2024-01-02 Ep 42_ The Answer.mp3"
+    assert read_tags(Path(job["path"]))["title"] == "Ep 42: The Answer"
+
+
+def test_episode_skipped_with_option(pipe):
+    url = "https://open.spotify.com/episode/" + "e" * 22
+    batch = create_batch(pipe, extract_links(url), podcasts=False)
+    assert pipe.db.jobs(batch) == []
+    assert pipe.db.ignored(batch) == [f"{url} (podcast episode skipped)"]

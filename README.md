@@ -85,7 +85,7 @@ Without an ISRC hit a candidate can score at most 65, which is under the review 
 - `mp3` (default) is built for NexGen: one V0 encode, tags in ID3v2.3 with Latin-1 text plus an ID3v1 backup tag. Characters outside Latin-1 (curly quotes, dashes, non-Latin scripts) are swapped for plain equivalents. `m4a` copies YouTube's AAC stream with no re-encode. `opus` is native. Local-library files keep their original audio and only get new tags.
 - Tags: title, artist (every artist, e.g. "Lil Nas X, Billy Ray Cyrus", with separate values in `ARTISTS` for Plex/Apple Music), album, year, comment = release date ("June 21, 2019"), album artist, track/disc, ISRC, explicit flag, cover art, label and genre (Deezer, then MusicBrainz), Spotify URL.
 - Path template `{album_artist}/{album}/{disc}-{track:02} {title}.{ext}`, and singles go in `{album_artist}/Singles/`. A `cover.jpg` is written per album folder.
-- Podcast episodes in playlists are always skipped (the batch lists how many). Episode and show links are ignored.
+- Podcast episodes (in playlists, or linked directly) are downloaded from the show's public RSS feed, the publisher's own file, and filed under `Podcasts/{show}/{date} {title}`. Spotify-exclusive shows have no feed, so they're rejected with that reason. Tick **Skip podcasts** in the web UI, or use `get --no-podcasts`, to leave them out. Whole-show links aren't supported.
 - Skips tracks whose ISRC is already in the library, and dedupes by track ID and ISRC within a batch.
 
 ## Develop
