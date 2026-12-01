@@ -49,7 +49,8 @@ def mcfg() -> MatchConfig:
 
 @pytest.fixture
 def cfg(tmp_path) -> Config:
-    c = Config(library=tmp_path / "library", review=tmp_path / "library" / "_review", data=tmp_path / "data")
+    c = Config(library=tmp_path / "library", review=tmp_path / "library" / "_review", data=tmp_path / "data",
+               inbox=tmp_path / "inbox")
     c.match.fingerprint = False
     c.delay_min = c.delay_max = 0
     c.ensure_dirs()

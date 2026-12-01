@@ -5,6 +5,7 @@ library = "library"          # verified files go here
 review = "library/_review"   # needs-review files go here
 data = "data"                # SQLite job state, API cache, temp downloads
 local_library = []           # folders to check before downloading (Bandcamp, promos)
+inbox = "inbox"              # drop purchased/promo files here; matched files move to inbox/_done
 
 [output]
 format = "mp3"               # mp3 (NexGen) | m4a | opus; local-library files keep their original format

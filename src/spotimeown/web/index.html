@@ -92,6 +92,8 @@
       <div class="row" style="margin-top:10px">
         <button class="btn" id="go" onclick="submitPaste()">Queue</button>
         <label class="btn ghost" style="cursor:pointer">Choose file<input type="file" accept=".txt,.csv" hidden onchange="loadFile(this.files[0])"></label>
+        <button class="btn ghost" id="inbox-open" onclick="openInbox()" hidden>Open inbox</button>
+        <button class="btn ghost" onclick="checkInbox()">Check inbox</button>
         <span class="muted small" id="paste-msg"></span>
       </div>
     </div>
@@ -123,7 +125,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&
 const fmtTime = (s) => s == null ? "?" : `${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,"0")}`;
 const LABEL = {verified:"verified", needs_review:"needs review", rejected:"rejected", failed:"failed",
                queued:"queued", running:"running", already_have:"already have", duplicate:"duplicate", ignored:"ignored"};
-let currentBatch = null, view = "batch", reviewSig = null, batchSig = null, isLocal = false;
+let batchCount = -1, currentBatch = null, view = "batch", reviewSig = null, batchSig = null, isLocal = false;
 
 async function api(path, opts = {}) {
   const r = await fetch(path, {headers: {"Content-Type": "application/json"}, ...opts});
@@ -166,10 +168,23 @@ async function submitPaste() {
 }
 
 // --- batches ------------------------------------------------------------
+async function openInbox() { await api("/api/inbox/open", {method: "POST"}); }
+async function checkInbox() {
+  const msg = $("paste-msg");
+  msg.textContent = "checking inbox...";
+  try {
+    const r = await api("/api/inbox", {method: "POST"});
+    if (!r.id) { msg.textContent = "nothing new in the inbox"; return; }
+    msg.textContent = `${r.tracks} inbox file(s) queued` + (r.ignored.length ? `, ${r.ignored.length} skipped (see below)` : "");
+    await loadBatches(r.id);
+  } catch (e) { msg.textContent = e.message; }
+}
+
 async function loadBatches(select) {
   const list = await api("/api/batches");
+  batchCount = list.length;
   const sel = $("batch-select");
-  sel.innerHTML = list.map(b => `<option value="${b.id}">Batch ${b.id} · ${b.total} tracks · ${new Date(b.created_at*1000).toLocaleString()}</option>`).join("")
+  sel.innerHTML = list.map(b => `<option value="${b.id}">Batch ${b.id}${b.source === "inbox" ? " (inbox)" : ""} · ${b.total} tracks · ${new Date(b.created_at*1000).toLocaleString()}</option>`).join("")
     || "<option>No batches yet</option>";
   if (select || (!currentBatch && list.length)) selectBatch(select || list[0].id);
 }
@@ -199,7 +214,7 @@ async function refreshBatch() {
   $("jobs").innerHTML = b.jobs.map(j => `
     <tr>
       <td>${j.cover ? `<img class="cover" src="${esc(j.cover)}" alt="">` : `<div class="cover"></div>`}</td>
-      <td><div>${esc(j.title || "…")}</div><div class="muted small">${esc(j.artist || j.spotify_url)}</div>${j.query ? `<div class="muted small">you typed: “${esc(j.query)}” · <a href="${esc(j.spotify_url)}" target="_blank" rel="noopener">Spotify</a></div>` : ""}</td>
+      <td><div>${esc(j.title || "…")}</div><div class="muted small">${esc(j.artist || j.spotify_url)}</div>${j.query ? `<div class="muted small">${j.from_inbox ? "inbox file" : "you typed"}: “${esc(j.query)}” · <a href="${esc(j.spotify_url)}" target="_blank" rel="noopener">Spotify</a></div>` : ""}</td>
       <td><span class="chip s-${j.status}">${LABEL[j.status] || j.status}</span>${j.stage ? `<div class="muted small">${esc(j.stage)}</div>` : ""}</td>
       <td class="num">${j.score ?? ""}</td>
       <td class="reason hide-sm">${esc(j.reason || "")}${j.source_url ? ` <a href="${esc(j.source_url)}" target="_blank" rel="noopener">source</a>` : ""}
@@ -323,7 +338,10 @@ async function tick() {
   try {
     const st = await api("/api/status");
     if (st.local !== isLocal) { isLocal = st.local; batchSig = reviewSig = null; }
+    $("inbox-open").hidden = !isLocal;
+    if (st.inbox) $("inbox-open").title = st.inbox;
     $("status").textContent = [st.busy ? "working" : "idle", st.format, st.library].filter(Boolean).join(" · ");
+    if (st.batches !== batchCount) await loadBatches();  // e.g. the inbox watcher queued a batch
     if (view === "batch") await refreshBatch();
     await loadReview();
   } catch (e) { $("status").textContent = "server not reachable"; }

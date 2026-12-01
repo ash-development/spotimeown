@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
-from .. import report
+from .. import inbox, report
 from ..config import Config
 from ..db import DB
 from ..links import extract_links
@@ -42,12 +42,32 @@ class UseUrl(BaseModel):
 class Worker:
     """Background thread that drains the queue whenever there is work."""
 
+    INBOX_POLL_S = 20
+
     def __init__(self, pipe: Pipeline):
         self.pipe = pipe
         self.wake = threading.Event()
         self.busy = False
+        self.inbox_lock = threading.Lock()
         threading.Thread(target=self._loop, daemon=True, name="worker").start()
+        threading.Thread(target=self._watch_inbox, daemon=True, name="inbox").start()
         self.wake.set()  # resume anything left over from last time
+
+    def check_inbox(self) -> int | None:
+        """Queue new inbox files. Returns the new batch id, if any."""
+        with self.inbox_lock:
+            batch_id = inbox.import_inbox(self.pipe)
+        if batch_id is not None:
+            self.wake.set()
+        return batch_id
+
+    def _watch_inbox(self) -> None:
+        while True:
+            try:
+                self.check_inbox()
+            except Exception:
+                log.exception("inbox check failed")
+            time.sleep(self.INBOX_POLL_S)
 
     def _loop(self) -> None:
         while True:
@@ -114,8 +134,25 @@ def create_app(cfg: Config, db: DB, pipe: Pipeline) -> FastAPI:
     @app.get("/api/status")
     def status(request: Request):
         local = auth.is_local(request)
-        return {"busy": worker.busy, "format": cfg.format, "local": local,
-                "library": str(cfg.library.resolve()) if local else ""}
+        return {"busy": worker.busy, "format": cfg.format, "local": local, "batches": len(db.batches()),
+                "library": str(cfg.library.resolve()) if local else "",
+                "inbox": str(cfg.inbox.resolve()) if local else ""}
+
+    @app.post("/api/inbox")
+    def check_inbox():
+        batch_id = worker.check_inbox()
+        if batch_id is None:
+            return {"id": None, "tracks": 0, "ignored": []}
+        return {"id": batch_id, "tracks": len(db.jobs(batch_id)), "ignored": db.ignored(batch_id)}
+
+    @app.post("/api/inbox/open")
+    def open_inbox(request: Request):
+        if not auth.is_local(request):
+            raise HTTPException(403, "only works on the computer running spotimeown")
+        cfg.inbox.mkdir(parents=True, exist_ok=True)
+        opener = {"darwin": "open", "win32": "explorer"}.get(sys.platform, "xdg-open")
+        subprocess.Popen([opener, str(cfg.inbox.resolve())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"ok": True}
 
     @app.get("/api/batches")
     def batches():
@@ -253,4 +290,5 @@ def _slim(j: dict) -> dict:
     meta = j.get("meta") or {}
     return {
         k: j[k] for k in ("id", "spotify_url", "status", "stage", "title", "artist", "score", "source_url", "reason", "path", "query")
-    } | {"cover": meta.get("cover_url"), "album": meta.get("album"), "has_meta": bool(meta)}
+    } | {"cover": meta.get("cover_url"), "album": meta.get("album"), "has_meta": bool(meta),
+          "from_inbox": bool(j.get("source_file"))}

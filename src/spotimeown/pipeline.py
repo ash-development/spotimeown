@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import shutil
+import subprocess
 from pathlib import Path
 
-from . import fingerprint
+from . import fingerprint, inbox
 from .config import Config
 from .db import DB
 from .metadata.enrich import Deezer, MusicBrainz, enrich
@@ -76,10 +77,17 @@ class Pipeline:
         if meta.isrc:
             dup = self.db.claim_isrc(job, meta.isrc)
             if dup:
+                if job.get("source_file") and Path(job["source_file"]).exists():
+                    inbox.archive(self.cfg.inbox, Path(job["source_file"]))
                 return Status.DUPLICATE, {"reason": f"same ISRC as job {dup}"}
             have = self.db.library_path(meta.isrc)
             if have:
+                if job.get("source_file") and Path(job["source_file"]).exists():
+                    inbox.archive(self.cfg.inbox, Path(job["source_file"]))
                 return Status.ALREADY, {"path": have, "reason": "same ISRC already in library"}
+
+        if job.get("source_file"):
+            return self._run_inbox(job, meta, work)
 
         self._stage(job, "searching")
         ranked, rejected = self._search(meta)
@@ -89,6 +97,32 @@ class Pipeline:
             return Status.REJECTED, {"reason": _summarize_rejections(rejected)}
 
         return self._try_candidates(job, meta, ranked[: self.cfg.match.candidates_to_try], work)
+
+    def _run_inbox(self, job: dict, meta: TrackMeta, work: Path) -> tuple[str, dict]:
+        """An inbox file: the only candidate is the file itself. Never searches or downloads."""
+        src = Path(job["source_file"])
+        if not src.exists():
+            return Status.FAILED, {"reason": f"inbox file is gone: {src.name}"}
+        c = inbox.candidate(src, meta)
+        if c is None:
+            return Status.REJECTED, {"reason": f"can't read audio from {src.name}"}
+        if not rank(meta, [c], self.cfg.match):
+            return Status.REJECTED, {"reason": f"{src.name} doesn't match {meta.title}: {c.rejected}"}
+        self.db.update_job(job["id"], candidates=[c.to_dict()])
+
+        self._stage(job, "fingerprinting")
+        path = _COPY.fetch(c, work, self.cfg.format)
+        fp, detail = self.retry(lambda: fingerprint.check(path, meta, self.cfg, self.mb))
+        status, why = decide(c, fp, self.cfg.match)
+        if status == Status.REJECTED and fp != FP_DIFFERENT:
+            # Someone chose this file on purpose, so a low score means "check it", not "throw it out".
+            status, why = Status.REVIEW, f"inbox file, {why}"
+        if status == Status.REJECTED:
+            path.unlink(missing_ok=True)
+            return status, {"reason": f"{src.name}: {detail or why}"}
+        out = self._finish(job, meta, c, path, status, why)
+        inbox.archive(self.cfg.inbox, src)
+        return out
 
     def _search(self, meta: TrackMeta) -> tuple[list[Candidate], list[Candidate]]:
         """Search sources in priority order; stop once one yields a reviewable candidate."""
@@ -243,6 +277,40 @@ class Pipeline:
                 self.db.add_to_library(isrc, str(p))
                 added += 1
         return added
+
+
+_ENCODE = {
+    "mp3": ["-c:a", "libmp3lame", "-q:a", "0"],  # V0, same as YouTube downloads
+    "m4a": ["-c:a", "aac", "-b:a", "256k"],
+    "opus": ["-c:a", "libopus", "-b:a", "160k"],
+}
+_UNTAGGABLE = {".wav", ".aiff", ".aif", ".aac"}
+
+
+class _Copy:
+    """Copies an inbox file into the work folder; the original moves to inbox/_done once it's filed.
+
+    MP3 output (NexGen) converts anything that isn't MP3 already. Other formats keep the file as is
+    unless it's a type that can't hold tags (WAV, AIFF, raw AAC).
+    """
+
+    def fetch(self, c: Candidate, dest_dir: Path, fmt: str) -> Path:
+        src = Path(c.id)
+        ext = src.suffix.lower()
+        if ext == f".{fmt}" or (fmt != "mp3" and ext not in _UNTAGGABLE):
+            dest = dest_dir / f"inbox{ext}"
+            shutil.copy2(src, dest)
+            return dest
+        dest = dest_dir / f"inbox.{fmt}"
+        subprocess.run(
+            ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(src), "-vn", "-map_metadata", "-1",
+             *_ENCODE[fmt], str(dest)],
+            check=True,
+        )
+        return dest
+
+
+_COPY = _Copy()
 
 
 def _summarize_rejections(rejected: list[Candidate]) -> str:

@@ -9,7 +9,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import fingerprint, report
+from . import fingerprint, inbox, report
 from .config import Config, load_config
 from .db import DB
 from .links import extract_links
@@ -91,6 +91,18 @@ def cmd_resume(args) -> None:
         latest = db.latest_batch()
         if latest:
             _print_summary(cfg, db, latest)
+
+
+def cmd_inbox(args) -> None:
+    cfg, db, pipe = _setup(args)
+    batch_id = inbox.import_inbox(pipe)
+    if batch_id is None:
+        print(f"nothing new in {cfg.inbox.resolve()}")
+        return
+    for line in db.ignored(batch_id):
+        print(f"skipped: {line}")
+    print(f"{len(db.jobs(batch_id))} inbox file(s) matched to Spotify")
+    _run_batch(cfg, db, pipe, batch_id)
 
 
 def cmd_report(args) -> None:
@@ -182,6 +194,7 @@ def cmd_doctor(args) -> None:
         print(f"{'ok ' if not err else 'BAD'}  AcoustID key accepted" + (f"  ->  {err}" if err else ""))
     why = fingerprint.available(cfg)
     print(f"fingerprinting: {'on' if not why else 'off (' + why + ')'}")
+    print(f"inbox:   {cfg.inbox.resolve()}")
     print(f"library: {cfg.library.resolve()}\nreview:  {cfg.review.resolve()}\nformat:  {cfg.format}")
 
 
@@ -199,6 +212,9 @@ def main(argv: list[str] | None = None) -> None:
     r = sub.add_parser("resume", help="continue unfinished jobs after a crash or quit")
     r.add_argument("--batch", type=int)
     r.set_defaults(fn=cmd_resume)
+
+    ib = sub.add_parser("inbox", help="tag and file purchased/promo audio dropped in the inbox folder")
+    ib.set_defaults(fn=cmd_inbox)
 
     rp = sub.add_parser("report", help="write the CSV report for a batch (default: latest)")
     rp.add_argument("batch", nargs="?", type=int)

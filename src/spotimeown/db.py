@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     attempts INTEGER NOT NULL DEFAULT 0,
     updated_at REAL,
     query TEXT,
+    source_file TEXT,
     UNIQUE (batch_id, spotify_id)
 );
 CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status);
@@ -57,6 +58,7 @@ CREATE TABLE IF NOT EXISTS cache (
 JOB_COLUMNS = (
     "id", "batch_id", "spotify_id", "spotify_url", "status", "stage", "title", "artist",
     "isrc", "score", "source_url", "reason", "path", "meta", "candidates", "attempts", "updated_at", "query",
+    "source_file",
 )
 
 
@@ -71,6 +73,8 @@ class DB:
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(jobs)")}
         if "query" not in cols:  # databases from before song-name search
             self.conn.execute("ALTER TABLE jobs ADD COLUMN query TEXT")
+        if "source_file" not in cols:  # databases from before the inbox folder
+            self.conn.execute("ALTER TABLE jobs ADD COLUMN source_file TEXT")
 
     def _q(self, sql: str, args=()) -> list[sqlite3.Row]:
         with self._lock:
@@ -79,7 +83,7 @@ class DB:
     # --- batches -----------------------------------------------------------
 
     def create_batch(self, tracks: list[tuple], ignored: list[str], source: str = "") -> int:
-        """Queue one job per (track_id, url[, query]). Duplicate track IDs are dropped here."""
+        """Queue one job per (track_id, url[, query[, source_file]]). Duplicate track IDs are dropped here."""
         with self._lock:
             self.conn.execute("BEGIN")
             cur = self.conn.execute(
@@ -87,8 +91,10 @@ class DB:
             )
             batch_id = cur.lastrowid
             self.conn.executemany(
-                "INSERT OR IGNORE INTO jobs (batch_id, spotify_id, spotify_url, query, updated_at) VALUES (?, ?, ?, ?, ?)",
-                [(batch_id, t[0], t[1], t[2] if len(t) > 2 else None, time.time()) for t in tracks],
+                "INSERT OR IGNORE INTO jobs (batch_id, spotify_id, spotify_url, query, source_file, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                [(batch_id, t[0], t[1], t[2] if len(t) > 2 else None, t[3] if len(t) > 3 else None, time.time())
+                 for t in tracks],
             )
             self.conn.executemany(
                 "INSERT INTO ignored (batch_id, text) VALUES (?, ?)", [(batch_id, t) for t in ignored]

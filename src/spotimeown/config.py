@@ -36,6 +36,7 @@ class Config:
     review: Path = Path("library/_review")
     data: Path = Path("data")
     local_library: list[Path] = field(default_factory=list)
+    inbox: Path = Path("inbox")
 
     format: str = "mp3"
     template: str = "{album_artist}/{album}/{disc}-{track:02} {title}.{ext}"
@@ -66,7 +67,7 @@ class Config:
         return self.data / "work"
 
     def ensure_dirs(self) -> None:
-        for p in (self.library, self.review, self.data, self.work_dir):
+        for p in (self.library, self.review, self.data, self.work_dir, self.inbox):
             p.mkdir(parents=True, exist_ok=True)
 
 

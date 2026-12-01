@@ -2,9 +2,7 @@
 
 Paste Spotify links and get tagged audio files. The tool won't save a file it can't prove is the right recording. Wrong-song matches go to a review list, never into your library.
 
-Spotify supplies metadata only. Audio comes from your local library first, then YouTube Music (official Topic uploads), then plain YouTube as a last resort. Full design: [docs/SPEC.md](docs/SPEC.md).
-
-> Personal use only. Downloading from YouTube without permission goes against YouTube's terms and, for most commercial releases, copyright. For radio or press work, use label and publicist promo files (put them in `local_library`).
+Spotify supplies metadata only. Audio comes from the inbox folder or your local library first, then YouTube Music (official Topic uploads), then plain YouTube as a last resort. Full design: [docs/SPEC.md](docs/SPEC.md).
 
 ## Setup (macOS)
 
@@ -28,6 +26,16 @@ uv run spotimeown doctor          # shows anything still missing
 
 Double-click `spotimeown` to start the web UI in the background and open it in Chrome. Double-clicking again while it's running just opens Chrome. Double-click `Stop spotimeown` to shut it down. The server log is in `data/serve.log`.
 
+## Inbox folder
+
+Drop audio files you already have (Bandcamp or iTunes purchases, label and publicist promos) into `inbox/`. Subfolders are fine. Each file is matched to Spotify, checked, tagged for NexGen and filed into the library like any other track.
+
+- The web UI checks the inbox every 20 seconds, or click **Check inbox**. **Open inbox** opens the folder (on your own computer only). From the command line: `uv run spotimeown inbox`.
+- Matching uses the file's tags, or its filename when it has none. `Artist - Title.mp3` works best; leading track numbers are ignored.
+- A file that's filed moves to `inbox/_done`. MP3s keep their audio untouched and only get new tags. WAV, FLAC, AIFF and M4A files are converted to MP3 (V0) for NexGen.
+- If the length or version doesn't match the Spotify track, the file is rejected and stays in the inbox. A low score goes to Review instead of being rejected, since you picked the file yourself.
+- A file that matches nothing on Spotify shows as "ignored" with the reason. Rename it to `Artist - Title` and it gets tried again.
+
 ## Sharing with others (WMSC staff)
 
 Run it on your Mac and share it with Tailscale. Downloads still happen on your home connection, which YouTube doesn't block. Staff log in with a shared password, then download files (one at a time, or a whole batch as a zip) to upload to NexGen.
@@ -48,6 +56,7 @@ uv run spotimeown get https://open.spotify.com/track/...   # tracks, albums, pla
 uv run spotimeown get "The Killers - Mr Brightside"        # song names work too (one per line in files/paste box)
 uv run spotimeown get -f links.txt                         # links and song names, one per line
 uv run spotimeown get -f data/reports/batch-3.csv          # retry only failed/rejected rows
+uv run spotimeown inbox                                    # tag and file whatever is in inbox/
 uv run spotimeown resume                                   # continue after a crash or closed laptop
 uv run spotimeown review list                              # needs-review tracks + top alternatives
 uv run spotimeown review approve 42 | reject 42 | use 42 <youtube-url>
@@ -59,7 +68,7 @@ Each batch writes `data/reports/batch-N.csv` with one row per link: status, conf
 
 ## How a match is decided
 
-1. **Search:** local library, then YouTube Music by ISRC, then `artist + title` (top 10), then plain YouTube.
+1. **Search:** (inbox files skip this: the file is the only candidate) local library, then YouTube Music by ISRC, then `artist + title` (top 10), then plain YouTube.
 2. **Hard filters** (fail = never downloaded): length off by more than 5 s (3% over 3 min); no Spotify artist in the candidate's artists/channel; a version word (live, remix, sped up, edit, ...) on one side only.
 3. **Score 0–100:** ISRC hit 35, all artists 20, title similarity 20, length within 2 s 10, official Topic upload 10, album match 5.
 4. **Fingerprint:** Chromaprint → AcoustID → MusicBrainz ISRCs. If Spotify's ISRC matches, the track is verified. If AcoustID confidently says it's another song by another artist, the file is deleted.
