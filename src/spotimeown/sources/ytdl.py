@@ -34,6 +34,9 @@ class UnavailableError(Exception):
 
 AGE_FIX = "age-restricted on YouTube: set YTDLP_COOKIES_FROM_BROWSER=chrome in .env (Chrome signed in to YouTube)"
 _AGE_HINTS = ("confirm your age", "age-restricted", "inappropriate for some users")
+# YouTube sometimes hands one player client a format list with no usable audio. Other clients usually work.
+_NO_FORMAT_HINT = "requested format is not available"
+_FALLBACK_CLIENTS = {"extractor_args": {"youtube": {"player_client": ["tv", "web_safari", "mweb"]}}}
 _UNAVAILABLE_HINTS = ("video unavailable", "private video", "not available in your country", "has been removed")
 
 
@@ -49,6 +52,15 @@ def auth_opts(cookie_file: str = "", browser: str = "") -> dict:
 
 
 def download(url: str, dest_dir: Path, fmt: str, auth: dict | None = None) -> Path:
+    try:
+        return _download(url, dest_dir, fmt, auth)
+    except DownloadError as e:
+        if _NO_FORMAT_HINT not in str(e).lower():
+            raise
+        return _download(url, dest_dir, fmt, {**(auth or {}), **_FALLBACK_CLIENTS})
+
+
+def _download(url: str, dest_dir: Path, fmt: str, auth: dict | None = None) -> Path:
     fmt_selector, pp = _FORMATS[fmt]
     opts = {
         "format": fmt_selector,

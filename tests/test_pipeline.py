@@ -209,3 +209,20 @@ def test_episode_skipped_with_option(pipe):
     batch = create_batch(pipe, extract_links(url), podcasts=False)
     assert pipe.db.jobs(batch) == []
     assert pipe.db.ignored(batch) == [f"{url} (podcast episode skipped)"]
+
+
+def test_no_format_retries_other_clients(monkeypatch, tmp_path):
+    from yt_dlp.utils import DownloadError
+
+    from spotimeown.sources import ytdl
+    calls = []
+
+    def fake(url, dest, fmt, auth=None):
+        calls.append(auth)
+        if len(calls) == 1:
+            raise DownloadError("ERROR: [youtube] x: Requested format is not available.")
+        return tmp_path / "x.mp3"
+
+    monkeypatch.setattr(ytdl, "_download", fake)
+    assert ytdl.download("u", tmp_path, "mp3", {"cookiefile": "c"}).name == "x.mp3"
+    assert calls[1]["cookiefile"] == "c" and "player_client" in calls[1]["extractor_args"]["youtube"]
