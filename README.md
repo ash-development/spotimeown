@@ -36,18 +36,18 @@ Drop audio files you already have (Bandcamp or iTunes purchases, label and publi
 - If the length or version doesn't match the Spotify track, the file is rejected and stays in the inbox. A low score goes to Review instead of being rejected, since you picked the file yourself.
 - A file that matches nothing on Spotify shows as "ignored" with the reason. Rename it to `Artist - Title` and it gets tried again.
 
-## Sharing with others (WMSC staff)
+## Sharing with others
 
-Run it on your Mac and share it with Tailscale. Downloads still happen on your home connection, which YouTube doesn't block. Staff log in with a shared password, then download files (one at a time, or a whole batch as a zip) to upload to NexGen.
+Run it on your computer and share it with Tailscale. Downloads still happen on your home connection, which YouTube doesn't block. Staff log in with a shared password, then download files (one at a time, or a whole batch as a zip) to use.
 
 1. Set `SPOTIMEOWN_PASSWORD` in `.env`. Without it, only your own computer can use the site.
 2. Start the site (Desktop shortcut or `uv run spotimeown serve`).
 3. Log in to Tailscale, then share it:
    - **Funnel** (staff just open a link, no install): `tailscale funnel --bg 8765`
-   - **Tailnet only** (more private, each person installs Tailscale): `tailscale serve --bg 8765`, then share your Mac with them from the Tailscale admin console.
+   - **Tailnet only** (more private, each person installs Tailscale): `tailscale serve --bg 8765`, then share your computer with them from the Tailscale admin console.
 4. `tailscale funnel status` (or `serve status`) shows the https link to send.
 
-Your Mac has to be on and awake for staff to use it. Open folder only appears on your own computer.
+Your computer has to be on and awake for staff to use it. Open folder only appears on your own computer.
 
 ## Use
 
